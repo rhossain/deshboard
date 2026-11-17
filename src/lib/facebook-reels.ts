@@ -118,6 +118,33 @@ export async function videoLink(access: GraphAccess, videoId: string): Promise<s
   }
 }
 
+/**
+ * Makes a picture the video's thumbnail (POST /{video-id}/thumbnails, is_preferred): a JPEG of the video's own shape,
+ * 10 MB at most. Facebook only takes one once the video is the Page's, which can be a moment after it is published
+ * or scheduled, so this is tried a few times. Whether it took; never throws: a bulletin with Facebook's own choice
+ * of frame is still a bulletin.
+ */
+export async function setThumbnail(access: GraphAccess, videoId: string, jpeg: Uint8Array, tries = 3, waitMs = 20_000): Promise<{ ok: boolean; why?: string }> {
+  const token = await pageToken(access);
+  let why = "";
+  for (let i = 0; i < tries; i++) {
+    if (i) await new Promise((r) => setTimeout(r, waitMs));
+    try {
+      const form = new FormData();
+      form.set("access_token", token);
+      form.set("is_preferred", "true");
+      form.set("source", new Blob([jpeg.buffer.slice(jpeg.byteOffset, jpeg.byteOffset + jpeg.byteLength) as ArrayBuffer], { type: "image/jpeg" }), "cover.jpg");
+      const res = await fetch(`https://graph.facebook.com/${VERSION}/${videoId}/thumbnails`, { method: "POST", body: form, signal: AbortSignal.timeout(60_000) });
+      const body = (await res.json().catch(() => ({}))) as { success?: boolean; id?: string; error?: { message?: string; code?: number } };
+      if (res.ok && !body.error) return { ok: true };
+      why = `Facebook ${res.status}${body.error?.code ? ` (code ${body.error.code})` : ""}: ${body.error?.message ?? "no reason given"}`;
+    } catch (e) {
+      why = (e as Error).message;
+    }
+  }
+  return { ok: false, why };
+}
+
 /** Takes the video off the Page, published or still scheduled. */
 export async function deleteVideo(access: GraphAccess, videoId: string): Promise<void> {
   await graph<{ success?: boolean }>(`/${videoId}`, {}, await pageToken(access), "DELETE");

@@ -44,7 +44,7 @@ import {
   updateBulletin,
 } from "../src/lib/bulletin-store";
 import { findVoice, speak, wordTimes } from "../src/lib/elevenlabs";
-import { publishVideo, REEL_MAX_SECONDS, videoLink, videoState } from "../src/lib/facebook-reels";
+import { publishVideo, REEL_MAX_SECONDS, setThumbnail, videoLink, videoState } from "../src/lib/facebook-reels";
 import type { PostChoice } from "../src/lib/page-posts";
 import { ActionError } from "../src/lib/social-actions";
 import { bulletinButtons, bulletinReviewText } from "../src/lib/telegram-bulletin";
@@ -569,6 +569,35 @@ async function facebook() {
       assert.deepEqual(await videoState(access, "vid_1"), { state: "failed", detail: "bad file" });
     } finally {
       undo();
+    }
+  });
+
+  await test("the cover is sent as the video's thumbnail, and a refusal is not an error", async () => {
+    const calls: GraphCall[] = [];
+    const undo = fakeGraph(calls);
+    try {
+      assert.deepEqual(await setThumbnail(access, "vid_1", new Uint8Array(512), 1, 0), { ok: true });
+      const sent = calls.find((c) => c.url.endsWith("/vid_1/thumbnails"))!;
+      assert.equal(sent.method, "POST");
+      assert.equal(sent.params.is_preferred, "true");
+      assert.equal(sent.params.access_token, "page-token");
+      assert.equal(sent.bytes, 512);
+    } finally {
+      undo();
+    }
+    const real = globalThis.fetch;
+    let asked = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (String(input).includes("/thumbnails")) asked++;
+      return new Response(JSON.stringify(String(input).includes("/thumbnails") ? { error: { message: "video is not ready", code: 100 } } : { access_token: "page-token" }), { status: String(input).includes("/thumbnails") ? 400 : 200 });
+    }) as typeof fetch;
+    try {
+      const refused = await setThumbnail(access, "vid_1", new Uint8Array(8), 3, 0);
+      assert.equal(refused.ok, false);
+      assert.match(refused.why ?? "", /400 \(code 100\): video is not ready/);
+      assert.equal(asked, 3);
+    } finally {
+      globalThis.fetch = real;
     }
   });
 

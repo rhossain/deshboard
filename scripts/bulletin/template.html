@@ -81,6 +81,23 @@ body{font-family:NSB,sans-serif;font-weight:500;color:#ebe8e2;position:relative}
 .row .s{position:absolute;left:186px;font-size:30px;font-weight:700}
 .row .h{position:absolute;left:186px;width:740px;font-size:44px;line-height:62px;font-weight:700;color:#fff;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #measure{position:absolute;left:-9999px;top:0;white-space:nowrap;font-weight:700}
+/* the cover: the video's first frame, and its thumbnail */
+#cover{position:absolute;inset:0;z-index:3;background:radial-gradient(circle at 85% 8%,#0c6b4f 0,transparent 46%),radial-gradient(circle at 0% 100%,#0c6b4f88 0,transparent 42%),#0b0d0f}
+#cover .clogo{position:absolute;left:70px;top:112px;width:400px}
+#cover .cchip{position:absolute;right:70px;top:118px;height:70px;padding:0 30px;border-radius:35px;background:#16181b;border:2px solid #2b2f35;font-size:34px;line-height:66px;font-weight:700;color:#d4ae62;white-space:nowrap}
+#cover .ckick{position:absolute;left:70px;top:352px;font-size:46px;font-weight:700;color:#d4ae62;letter-spacing:1px}
+#cover .ctime{position:absolute;left:66px;top:410px;font-weight:700;color:#fff;white-space:nowrap;line-height:1.25}
+#cover .cdate{position:absolute;left:70px;font-size:44px;color:#c9c5bd}
+#cover .cbar{position:absolute;left:70px;width:130px;height:8px;border-radius:4px;background:#5ccaa0}
+#cover .cpill{position:absolute;left:70px;height:64px;padding:0 32px;border-radius:32px;font-size:34px;font-weight:700;line-height:61px;color:#0b0d0f}
+#cover .clead{position:absolute;left:70px;width:940px;font-weight:700;color:#fff}
+#cover .clead div{white-space:nowrap}
+#cover .cmore{position:absolute;left:70px;width:940px;display:flex;align-items:center;gap:26px;font-size:44px;line-height:64px;color:#e3e0d9}
+#cover .cmore i{flex:none;width:64px;height:64px;border-radius:50%;font-style:normal;font-weight:700;font-size:36px;line-height:62px;text-align:center;color:#0b0d0f}
+#cover .cmore span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cover .cplay{position:absolute;left:70px;top:1664px;display:flex;align-items:center;gap:30px;font-size:46px;font-weight:700;color:#fff}
+#cover .cplay svg{flex:none}
+#cover .csite{position:absolute;right:70px;top:1694px;font-size:40px;font-weight:700;color:#5ccaa0;font-family:sans-serif}
 </style>
 </head>
 <body>
@@ -170,6 +187,36 @@ function drawVisual(o,t){
  }
 }
 let open,run,close,storyEls;
+// The cover: what the bulletin is, when, and its first headlines. It is the video's first frame, held for the first
+// half second and then lifted away, and the same picture is sent to Facebook as the thumbnail.
+const COVER_HOLD=.45,COVER_OUT=.35;
+function buildCover(){
+ const lead=STORIES[0],rest=STORIES.slice(1,4);
+ let tpx=168;while(tpx>96&&width(SPEC.slotLabel,tpx)>940)tpx-=8;
+ const dateTop=410+Math.round(tpx*1.25)+14,barTop=dateTop+96,pillTop=barTop+52,leadTop=pillTop+96;
+ let fit={px:56,lines:[lead.headline]};
+ for(const px of [86,76,66,58]){
+  const words=lead.headline.split(/\s+/),lines=[];let cur='';
+  for(const w of words){const t=cur?cur+' '+w:w;if(width(t,px)<=940||!cur)cur=t;else{lines.push(cur);cur=w}}
+  if(cur)lines.push(cur);fit={px,lines};
+  if(lines.length<=(px>=76?3:4))break;
+ }
+ fit.lines=fit.lines.slice(0,4);
+ const lh=Math.round(fit.px*1.34),moreTop=leadTop+fit.lines.length*lh+56;
+ const room=Math.max(0,Math.min(rest.length,Math.floor((1620-moreTop)/92)));
+ $('#cover').innerHTML=`
+  <img class="clogo" src="__BRAND__/bartaboard-header-dark.svg">
+  <div class="cchip">${esc(SPEC.dateLine.split(',').pop().trim())}</div>
+  <div class="ckick">বার্তাবোর্ড বুলেটিন</div>
+  <div class="ctime" style="font-size:${tpx}px">${esc(SPEC.slotLabel)}</div>
+  <div class="cdate" style="top:${dateTop}px">${esc(SPEC.dateLine)}</div>
+  <div class="cbar" style="top:${barTop}px"></div>
+  <div class="cpill" style="top:${pillTop}px;background:${lead.color}">${esc(lead.section)}</div>
+  <div class="clead" style="top:${leadTop}px;font-size:${fit.px}px;line-height:${lh}px">${fit.lines.map(l=>`<div>${esc(l)}</div>`).join('')}</div>
+  ${rest.slice(0,room).map((s,i)=>`<div class="cmore" style="top:${moreTop+i*92}px"><i style="background:${s.color}">${bn(i+2)}</i><span>${esc(s.short||s.headline)}</span></div>`).join('')}
+  <div class="cplay"><svg width="112" height="112" viewBox="0 0 112 112"><circle cx="56" cy="56" r="56" fill="#5ccaa0"/><path d="M46 34v44l36-22z" fill="#0b0d0f"/></svg>${bn(STORIES.length)}টি খবর · এক মিনিটে</div>
+  <div class="csite">bartaboard.com</div>`;
+}
 function build(){
  $('#slot').textContent=SPEC.slotChip;
  open=mk(`
@@ -180,7 +227,9 @@ function build(){
   <div id="o_line" class="abs" style="left:340px;top:1318px;width:400px;height:6px;background:#5ccaa0;border-radius:3px"></div>
   <div id="o_slot" class="center" style="top:1356px;font-size:60px;font-weight:700;color:#d4ae62">${esc(SPEC.slotLabel)}</div>
   <div id="o_date" class="center" style="top:1452px;font-size:40px;color:#c9c5bd">${esc(SPEC.dateLine)}</div>
-  <div id="o_tag" class="center" style="top:1700px;font-size:34px;color:#999da4">${esc(SPEC.tagline||'')}</div>`);
+  <div id="o_tag" class="center" style="top:1700px;font-size:34px;color:#999da4">${esc(SPEC.tagline||'')}</div>
+  <div id="cover"></div>`);
+ buildCover();
  const n=STORIES.length,step=Math.min(246,1290/n),rh=Math.min(216,step-26);
  run=mk(`<div class="rtitle">এই বুলেটিনে</div><div class="rsub">${bn(n)}টি খবর · এক মিনিটে</div>`+
   STORIES.map((s,i)=>`<div class="row" style="top:${470+i*step}px;height:${rh}px"><div class="bar" style="background:${s.color}"></div><div class="n" style="background:${s.color};top:${(rh-100)/2}px">${bn(i+1)}</div><div class="s" style="color:${s.color};top:${rh/2-78}px">${esc(s.section)}</div><div class="h" style="top:${rh/2-32}px">${esc(s.short||s.headline)}</div></div>`).join(''));
@@ -240,14 +289,17 @@ window.render=function(T){
  }
  if(sc.k==='open'){
   open.style.display='block';
-  const m=p(t,.15,.6);st($('#o_mark'),cl(m*2),`scale(${m?back(m):0})`);
-  const r1=eo(p(t,.3,1.1)),r2=eo(p(t,.5,1.2));
+  const cv=eio(p(t,COVER_HOLD,COVER_OUT)),cover=$('#cover');
+  cover.style.display=cv<1?'block':'none';cover.style.opacity=1-cv;cover.style.transform=`scale(${1+cv*.06})`;
+  const o=.4; // the opener's own entrance, after the cover
+  const m=p(t,.15+o,.6);st($('#o_mark'),cl(m*2),`scale(${m?back(m):0})`);
+  const r1=eo(p(t,.3+o,1.1)),r2=eo(p(t,.5+o,1.2));
   $('#o_r1').setAttribute('r',170+r1*420);$('#o_r1').setAttribute('opacity',(1-r1)*.9);
   $('#o_r2').setAttribute('r',170+r2*620);$('#o_r2').setAttribute('opacity',(1-r2)*.7);
-  rise($('#o_logo'),eo(p(t,.6,.5)),40);
-  const tt=eo(p(t,.9,.6));st($('#o_title'),tt,`translateY(${(1-tt)*80}px) scale(${.9+.1*tt})`);
-  st($('#o_line'),1,`scaleX(${eio(p(t,1.2,.6))})`);
-  rise($('#o_slot'),eo(p(t,1.4,.5)),30);rise($('#o_date'),eo(p(t,1.6,.5)),30);rise($('#o_tag'),eo(p(t,1.9,.5)),30);
+  rise($('#o_logo'),eo(p(t,.6+o,.5)),40);
+  const tt=eo(p(t,.85+o,.55));st($('#o_title'),tt,`translateY(${(1-tt)*80}px) scale(${.9+.1*tt})`);
+  st($('#o_line'),1,`scaleX(${eio(p(t,1.1+o,.5))})`);
+  rise($('#o_slot'),eo(p(t,1.3+o,.45)),30);rise($('#o_date'),eo(p(t,1.5+o,.45)),30);rise($('#o_tag'),eo(p(t,1.75+o,.45)),30);
   const out=eio(p(t,sc.d-.4,.4));open.style.opacity=1-out;open.style.transform=`scale(${1+out*.08})`;
  }
  if(sc.k==='run'){

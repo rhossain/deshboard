@@ -189,6 +189,11 @@ try {
     }
     console.log(`stills in ${dir} (the bulletin is ${total.toFixed(1)} s)`);
   } else {
+    // The cover: the video's first frame as a picture, for the thumbnail (beside the video, "<name>.cover.jpg").
+    await first.evaluate(() => window.render(0));
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out.replace(/\.mp4$/i, "") + ".cover.jpg", await first.screenshot({ type: "jpeg", quality: 90 }));
+
     // One encoded file per scene, joined without re-encoding.
     const queue = scenes.map((_, i) => i);
     async function worker(p) {

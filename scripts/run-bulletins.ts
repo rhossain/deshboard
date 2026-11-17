@@ -27,7 +27,7 @@ import { SCRIPT_MODEL, writeScript } from "../src/lib/bulletin-script";
 import { type Bulletin, bulletinForSlot, getBulletin, insertBulletin, listBulletins, updateBulletin } from "../src/lib/bulletin-store";
 import { findVoice, speak, VOICE_MODEL, VOICE_NAME } from "../src/lib/elevenlabs";
 import { graphFromEnv } from "../src/lib/facebook-graph";
-import { publishVideo, videoLink, videoState } from "../src/lib/facebook-reels";
+import { publishVideo, setThumbnail, videoLink, videoState } from "../src/lib/facebook-reels";
 import { DATA_DIR, type PackedFeed, unpackFeed } from "../src/lib/packed";
 import { pageStories } from "../src/lib/page-posts";
 import { apiAccessFromEnv, type Db, fromApi } from "../src/lib/social-db";
@@ -282,6 +282,12 @@ async function make(db: Db, id: string): Promise<number> {
     const out = await publishVideo(fb, bytes, { description: caption, title: `বার্তাবোর্ড বুলেটিন · ${clockBn(at)}`, at, seconds: duration ?? 0, aiMade: true });
     say(`- Facebook: ${out.kind === "reel" ? "a Reel" : "a Page video (too long for a Reel)"}, ${out.scheduled ? `scheduled for ${new Date(at).toISOString()}` : "going out now"}`);
     let done = await updateBulletin(db, id, b.version, { status: "ready", duration, error: null, caption, fbPostId: out.videoId }, "run", "bulletin.scheduled", { video: out.videoId, kind: out.kind, scheduled: out.scheduled });
+    // Its cover as the thumbnail, so the Page shows what the bulletin is rather than a frame of Facebook's choosing.
+    const cover = video.replace(/\.mp4$/i, "") + ".cover.jpg";
+    if (existsSync(cover)) {
+      const thumb = await setThumbnail(fb, out.videoId, readFileSync(cover));
+      say(thumb.ok ? "- Facebook: the cover is its thumbnail" : `- Facebook: the cover wasn't taken as its thumbnail (${thumb.why}); the video's first frame is the same picture`);
+    }
     if (!out.scheduled) {
       // Out now: Facebook takes a minute or two to process it. Past four, the next timed run looks again.
       for (let i = 0; i < 16; i++) {

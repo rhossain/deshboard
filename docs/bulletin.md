@@ -19,7 +19,7 @@ These settings sit beside the Page's own lead (40 minutes) and lock (5 minutes),
 - `migrations/0005_bulletin.sql`: the `bulletins` table, one row a bulletin: draft → approved → rendering → ready → posting → posted, or rejected, skipped, failed, dry. One live bulletin per time of the table; none of that for ones made by hand. Apply with the ops workflow's `d1-migrate`.
 - `src/lib/bulletin.ts`: the times (`bulletinSlots`, `bulletinsToDraft`, `bulletinLockAt`), Bangla labels (`clockBn`, `dateLineBn`, `nextLineBn`), each section's colour, a story as the picker drafts it (`draftStory`: the headline as the script and the outlets carrying it as the graphic, both true without reading the article), what stops a bulletin (`bulletinProblems`) and the renderer's spec (`bulletinSpec`).
 - `src/lib/bulletin-store.ts`: the rows and what a person does to one: `createBulletin` (by hand, for now or any time ahead), `editBulletin` (stories, scripts, caption, time; closed at the lock for the table's, open for one made by hand; an approved one whose script changes goes back to draft), `approveBulletin`, `rejectBulletin`, `skipBulletin`, `reopenBulletin`. Every change is made against the version read and written to the audit log.
-- `npm run test:bulletin`: 41 checks of all of this, on the real schema.
+- `npm run test:bulletin`: 42 checks of all of this, on the real schema.
 
 ## Scripts and voice
 
@@ -119,6 +119,10 @@ Graphics:
 - `{"type":"points","title":…,"items":[…]}`: two or three short facts. What a story gets when nothing else fits.
 
 Text in graphics must come from the story's sources; the renderer shows what it is given.
+
+## The cover
+
+The video's first frame is a cover: Bartaboard's name, the bulletin's time and date, the first story's headline in large type and the next three under it. It is held for the first half second and then lifts away into the opener. The renderer also writes it as a picture beside the video (`<name>.cover.jpg`), and the run that posts the bulletin sends that to Facebook as the video's thumbnail (`setThumbnail`, POST `/{video-id}/thumbnails` with `is_preferred`), trying three times because Facebook only takes a thumbnail once the video is the Page's. If Facebook still refuses, the post stands and the run says so: the frame Facebook picks itself is then usually the first, which is the same picture.
 
 ## Timing
 
