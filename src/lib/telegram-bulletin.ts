@@ -4,6 +4,7 @@
  * functions/api/telegram.ts tells from a post's by the prefix.
  */
 import { bulletinLockAt, clockBn } from "./bulletin";
+import { destinationLines } from "./bulletin-channels";
 import { type Bulletin, bulletinEditable, updateBulletin } from "./bulletin-store";
 import type { Db } from "./social-db";
 import { editMessage, type InlineButton, sendMessage, type TelegramAccess } from "./telegram";
@@ -57,7 +58,8 @@ export function bulletinReviewText(b: Bulletin, o: BulletinReviewOptions): strin
   const at = Date.parse(b.scheduledAt);
   const head = `🎬 Video bulletin · ${clockBn(at)} (${dhakaClock(at)})${b.kind === "manual" ? " · by hand" : ""}${o.trial ? " · trial" : ""}`;
   const stories = b.stories.map((s, i) => `${i + 1}. ${s.update ? `🔄 Update${s.update.what ? ` (${s.update.what})` : ""}: ` : ""}${s.script}\n   — ${s.source}${s.more ? ` +${s.more}` : ""} · ${GRAPHIC[s.visual.type] ?? s.visual.type}`);
-  return [head, stateLine(b, o), "", ...stories, ...(b.note ? ["", `Notes: ${b.note}`] : [])].join("\n");
+  const where = destinationLines(b, SITE).map((d) => `• ${d.label}: ${d.state}${d.link ? `\n  ${d.link}` : ""}`);
+  return [head, stateLine(b, o), ...(where.length ? ["", ...where] : []), "", ...stories, ...(b.note ? ["", `Notes: ${b.note}`] : [])].join("\n");
 }
 
 /**

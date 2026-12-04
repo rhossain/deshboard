@@ -2,7 +2,7 @@
 
 A bulletin is a 60–90 second vertical video (1080×1920) of four to six stories from the board: an opener, the list of headlines, one segment per story with its own graphic, an AI Bangla voice with word-by-word captions, and a closer. It has no presenter; the voice is labelled "AI কণ্ঠ" on screen. The plan and the decisions behind it are in the project doc `video-bulletin-plan.md`.
 
-Status: the **renderer**, the bulletins **table** and **store**, the **settings**, the **picker**, the **script writer**, the **voice** call and a **try run** that chains them and sends the video to Telegram and the **queue** (drafts an hour ahead, review on Telegram, the video made at the lock and sent as a preview) are built (this page). The admin's **Bulletins tab** and **posting to the Page** (as a scheduled Reel, with `BULLETINS` on) are built too. Posting has only been checked against a stand-in Graph API: the first real post is the first bulletin approved with `BULLETINS` on.
+Status: the **renderer**, the bulletins **table** and **store**, the **settings**, the **picker**, the **script writer**, the **voice** call and a **try run** that chains them and sends the video to Telegram and the **queue** (drafts an hour ahead, review on Telegram, the video made at the lock and sent as a preview) are built (this page). The admin's **Bulletins tab** and **posting to the Page** (as a scheduled Reel, with `BULLETINS` on) are built too, and so are the **other destinations** (the website, the Page's story, the Instagram Reel and the YouTube Short: see "Where a bulletin goes"). The story, Instagram and YouTube have only been checked against stand-ins of their APIs; YouTube stays off until Google's audit of the API project passes.
 
 ## When bulletins go out
 
@@ -19,7 +19,7 @@ These settings sit beside the Page's own lead (40 minutes) and lock (5 minutes),
 - `migrations/0005_bulletin.sql`: the `bulletins` table, one row a bulletin: draft → approved → rendering → ready → posting → posted, or rejected, skipped, failed, dry. One live bulletin per time of the table; none of that for ones made by hand. Apply with the ops workflow's `d1-migrate`.
 - `src/lib/bulletin.ts`: the times (`bulletinSlots`, `bulletinsToDraft`, `bulletinLockAt`), Bangla labels (`clockBn`, `dateLineBn`, `nextLineBn`), each section's colour, a story as the picker drafts it (`draftStory`: the headline as the script and the outlets carrying it as the graphic, both true without reading the article), what stops a bulletin (`bulletinProblems`) and the renderer's spec (`bulletinSpec`).
 - `src/lib/bulletin-store.ts`: the rows and what a person does to one: `createBulletin` (by hand, for now or any time ahead), `editBulletin` (stories, scripts, caption, time; closed at the lock for the table's, open for one made by hand; an approved one whose script changes goes back to draft), `approveBulletin`, `rejectBulletin`, `skipBulletin`, `reopenBulletin`. Every change is made against the version read and written to the audit log.
-- `npm run test:bulletin`: 47 checks (the look by time among them) of all of this, on the real schema.
+- `npm run test:bulletin`: 56 checks of all of this, on the real schema.
 
 ## Scripts and voice
 
@@ -47,6 +47,26 @@ A Reel is 3 to 90 seconds; a bulletin longer than 89 goes up as an ordinary Page
 **When GitHub is slow.** On 16 November 2026 GitHub kept the 21:00 bulletin's run (and the deploy after it) waiting about fifty minutes for a runner; the plan had given the bulletin up as lost after 25, so when the run started there was nothing for it to make, and nothing was posted. Since then a making is only given up after 90 minutes; a run that starts late takes its bulletin up again even if it was given up; one of the table's is still made and sent out (at once, late) up to 45 minutes after its time, and past that it is skipped with a message on Telegram saying why. One made by hand has no hour to miss and is always made.
 
 To switch it on: push `static-export`; copy `deploy.yml`, `ops.yml` and `bulletins.yml` to `main` (the timer starts the deploy there, and the deploy starts Bulletins there); run the ops task `d1-migrate` (migration 0005); set the variable `BULLETINS` to `dry`.
+
+## Where a bulletin goes
+
+| Destination | How | When |
+| --- | --- | --- |
+| Facebook Reel | uploaded when the video is made, scheduled for its time (a Page video past 89 s) | its time |
+| Website | its page `/bulletin/<date-time>/`, the board's card, `/bulletin/` | the first build after its time (within 15 minutes) |
+| Facebook story | the story's cut (60 s at most: the opener, the list, whole stories while they fit, the closer), fetched by Facebook from R2 | the timed run at its time (within 15 minutes) |
+| Instagram Reel | a container made with the video, from R2, with the cover; published | the timed run at its time |
+| YouTube Short | uploaded when the video is made, publishAt its time (`containsSyntheticMedia`) | its time |
+
+**The files** (`src/lib/r2.ts`, `src/lib/bulletin-media.ts`): after the render, the make step makes the website's copy (720×1280, about 2 Mbit/s) and the story's cut, and keeps them with the video and the cover in R2 (bucket `bartaboard-media`, served at `media.bartaboard.com`), recorded on the bulletin (`channels.media`, migration 0006) with each story's place in the video. Without R2 (no `R2_ACCESS_KEY_ID`) the Reel goes out as before and the run says the rest can't.
+
+**Switches** (repository variables): `BULLETIN_STORY` and `BULLETIN_INSTAGRAM` are on unless set to `off`; `BULLETIN_YOUTUBE` only when `on`. Each destination's state is in the bulletin's `channels` (waiting, posted, failed with why, stopped, off), shown in the admin and the Telegram message. A destination not out 45 minutes after its time is given up.
+
+**Stopping or taking down** a bulletin (admin, Telegram) takes the Reel off the Page at once; the website drops it at the next build; the next run removes the YouTube Short and stops a story or Instagram Reel not yet out. A story or Instagram Reel already out can't be deleted through their APIs: the note says which to delete in the app.
+
+**The website** (`src/lib/bulletin-site.ts`, `src/components/bulletin/`): `scripts/export-bulletins.ts` writes `public/data/bulletins.json` before the build (the last 30 days; the live site's file kept when the database can't be read). The board shows the newest above the headlines; the player plays it full screen, with the stories as chapters and each story's article a tap away; each bulletin's page has the player inline, the chapters with their transcripts, Open Graph video and schema.org VideoObject with a Clip per story (`?t=` starts it there). `/bulletin/latest/` is the newest.
+
+**YouTube setup**: a Google Cloud project with the YouTube Data API v3, an OAuth client (web, redirect `https://developers.google.com/oauthplayground`), the consent screen in production with the scope `https://www.googleapis.com/auth/youtube`, the channel's refresh token from the OAuth Playground; secrets `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`. Then the YouTube API Services audit form: until the audit passes, uploads through the API are locked private for good, so `BULLETIN_YOUTUBE` stays unset until then.
 
 ## In the admin
 

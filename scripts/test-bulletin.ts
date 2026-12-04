@@ -58,7 +58,7 @@ import type { NewsItem } from "../src/lib/types";
 import { type RenderedScene, STORY_MAX_SECONDS, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
 import { bulletinSlug, bulletinsFile, siteBulletin } from "../src/lib/bulletin-site";
 import { putObject, r2FromEnv } from "../src/lib/r2";
-import { CHANNEL_LATE_MS, channelLine, channelStep, channelSwitches, youtubeStep } from "../src/lib/bulletin-channels";
+import { CHANNEL_LATE_MS, channelLine, channelStep, channelSwitches, destinationLines, youtubeStep } from "../src/lib/bulletin-channels";
 import { containerState, prepareReel, publishReel } from "../src/lib/instagram-graph";
 import { deleteShort, shortLink, TITLE_MAX, uploadShort, youtubeFromEnv } from "../src/lib/youtube-upload";
 
@@ -1199,6 +1199,26 @@ async function table() {
     assert.equal(youtubeStep({ ...y, status: "skipped", channels: { youtube: { state: "posted" as const, id: "yt1" } } }, at), "remove");
     assert.equal(youtubeStep({ ...y, channels: { youtube: { state: "off" as const } } }, at), "none");
     assert.equal(channelLine("youtube", undefined), null);
+  });
+
+  await test("where a bulletin is: the website, then each other destination, in Telegram's message too", async () => {
+    const at = Date.parse("2026-11-15T04:00:00.000Z");
+    const media = { video: "v", web: "w", story: "s", cover: "c", duration: 60, storyDuration: 58, storyKeeps: 5, chapters: [] as [number, number][] };
+    const b = {
+      ...(await createBulletin(db, { stories }, "panel:test", now)),
+      scheduledAt: new Date(at).toISOString(),
+      status: "posted" as const,
+      channels: { media, story: { state: "posted" as const }, instagram: { state: "failed" as const, error: "EXPIRED" }, youtube: { state: "off" as const } },
+    };
+    const lines = destinationLines(b);
+    assert.deepEqual(lines.map((l) => l.label), ["Website", "Facebook story", "Instagram Reel"]);
+    assert.equal(lines[0].link, "https://bartaboard.com/bulletin/2026-11-15-1000/");
+    assert.equal(lines[2].state, "failed: EXPIRED");
+    const text = bulletinReviewText(b, { lockMinutes: 30, trial: false, now: at + 60_000 });
+    assert.match(text, /• Website: on the site/);
+    assert.match(text, /• Instagram Reel: failed: EXPIRED/);
+    // Nothing for a draft yet.
+    assert.deepEqual(destinationLines({ ...b, status: "draft", channels: {} }), []);
   });
 
   await test("a destination's state is set alone, the others kept", async () => {

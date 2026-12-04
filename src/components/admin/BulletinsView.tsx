@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { bulletinLockAt, type BulletinStory, type BulletinVisual, draftStory, MAX_SCRIPT_CHARS, MAX_STORIES } from "@/lib/bulletin";
 import { pickBulletin } from "@/lib/bulletin-pick";
+import { destinationLines } from "@/lib/bulletin-channels";
 import type { Bulletin, BulletinStatus } from "@/lib/bulletin-store";
 import { CATEGORIES } from "@/lib/categories";
 import { DATA_DIR, type PackedFeed, unpackFeed } from "@/lib/packed";
@@ -240,6 +241,23 @@ function BulletinCard({ bulletin, settings, live, now, onChange, onError }: { bu
         <a className="mt-2 inline-block text-sm font-semibold text-accent hover:underline" href={bulletin.permalink} target="_blank" rel="noreferrer">
           Open on Facebook
         </a>
+      )}
+      {destinationLines(bulletin, "").length > 0 && (
+        <ul className="mt-2 space-y-1 text-[13px]">
+          {destinationLines(bulletin, "").map((d) => (
+            <li key={d.label} className="text-muted">
+              <span className="font-semibold text-foreground">{d.label}</span>: {d.state}
+              {d.link && (
+                <>
+                  {" · "}
+                  <a className="font-semibold text-accent hover:underline" href={d.link} target="_blank" rel="noreferrer">
+                    open
+                  </a>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
 
       <button type="button" className="mt-3 text-[13px] font-semibold text-accent" onClick={() => setOpen((o) => !o)} aria-expanded={open}>

@@ -49,6 +49,25 @@ export function youtubeStep(b: Bulletin, now: number): "out" | "remove" | "none"
   return "none";
 }
 
+/** Where a bulletin is and goes, a line each, for Telegram and the admin: its page on the site, then the others. */
+export function destinationLines(b: Bulletin, site = "https://bartaboard.com"): { label: string; state: string; link?: string }[] {
+  const out: { label: string; state: string; link?: string }[] = [];
+  const m = b.channels.media;
+  if (m && (b.status === "ready" || b.status === "posted")) {
+    const at = Date.parse(b.scheduledAt);
+    const d = new Date(at + 6 * 3600_000).toISOString();
+    out.push({ label: "Website", state: b.status === "posted" || Date.now() >= at ? "on the site (within 15 minutes of its time)" : "goes on the site at its time", link: `${site}/bulletin/${d.slice(0, 10)}-${d.slice(11, 13)}${d.slice(14, 16)}/` });
+  }
+  for (const name of ["story", "instagram", "youtube"] as const) {
+    const c = b.channels[name];
+    if (!c || c.state === "off") continue;
+    const line = channelLine(name, c)!;
+    const [label, ...rest] = line.split(": ");
+    out.push({ label, state: rest.join(": "), ...(c.link ? { link: c.link } : {}) });
+  }
+  return out;
+}
+
 /** A destination's line for Telegram and the admin. */
 export function channelLine(name: ChannelName, c: ChannelState | undefined): string | null {
   if (!c) return null;

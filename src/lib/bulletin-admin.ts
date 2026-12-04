@@ -78,6 +78,21 @@ export function storiesOf(raw: unknown): BulletinStory[] {
  * (posted). The video is taken off the Page, then the bulletin is marked skipped, with a note of which it was. Nothing
  * is marked if Facebook won't take it off.
  */
+/**
+ * What a stop does beyond the Page: the website drops it at the next build, YouTube's copy is removed by the next run,
+ * and a story or Instagram Reel not yet out never goes; one already out can only be deleted in the app.
+ */
+function elsewhere(b: Bulletin): string {
+  const out = (["story", "instagram"] as const).filter((n) => b.channels[n]?.state === "posted");
+  const names = out.map((n) => (n === "story" ? "the Page's story" : "the Instagram Reel"));
+  const yt = b.channels.youtube?.id && (b.channels.youtube.state === "waiting" || b.channels.youtube.state === "posted");
+  return [
+    b.channels.media ? " It leaves the website at the next build." : "",
+    yt ? " The YouTube Short is removed by the next run." : "",
+    names.length ? ` Delete ${names.join(" and ")} in the app: their APIs can't.` : "",
+  ].join("");
+}
+
 export async function stopBulletin(db: Db, env: Record<string, unknown>, id: string, version: number, actor: string): Promise<Bulletin> {
   const current = await getBulletin(db, id);
   if (!current || current.version !== version) throw new StaleBulletin(id, current);
@@ -96,7 +111,7 @@ export async function stopBulletin(db: Db, env: Record<string, unknown>, id: str
     db,
     id,
     version,
-    { status: "skipped", decidedBy: actor, decidedAt: new Date().toISOString(), note: wasOut ? "Taken down from the Page after it went out." : "Stopped before it went out.", permalink: null },
+    { status: "skipped", decidedBy: actor, decidedAt: new Date().toISOString(), note: `${wasOut ? "Taken down from the Page after it went out." : "Stopped before it went out."}${elsewhere(current)}`, permalink: null },
     actor,
     wasOut ? "bulletin.take-down" : "bulletin.stop",
   );
