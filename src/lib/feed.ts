@@ -1,3 +1,4 @@
+import { BULLETINS_FILE, type BulletinsFile } from "./bulletin-site";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import type { Category } from "./categories";
@@ -115,6 +116,11 @@ export function readVideoSeed(): VideoFeed | undefined {
   const counts: Record<string, number> = {};
   for (const v of feed.videos) counts[v.channel] = (counts[v.channel] ?? 0) + 1;
   return { ...feed, videos: feed.videos.filter((v) => lone.has(v.id) || (!!v.story && stories.has(v.story))), counts };
+}
+
+/** The video bulletins for the site (scripts/export-bulletins.ts), or undefined before the deploy has written them. */
+export function readBulletins(): BulletinsFile | undefined {
+  return readData<BulletinsFile>(BULLETINS_FILE);
 }
 
 /** The whole videos feed from `npm run fetch`, or undefined when nothing has been fetched yet. */

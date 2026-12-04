@@ -56,6 +56,7 @@ import { useAdminSession } from "./admin-session";
 import { type Shareable, ShareOptions, shareUrl, videoShareUrl } from "./ShareOptions";
 import { Logos, SourceCard, SourcePanel } from "./SourceCard";
 import { TopStories } from "./TopStories";
+import { BulletinStrip } from "./bulletin/BulletinStrip";
 import { ConsentChoicesLink } from "./ConsentBanner";
 import { markTourSeen, Tour, TourInvite } from "./Tour";
 import { ReturnPrompt } from "./ReturnPrompt";
@@ -1443,6 +1444,9 @@ export function NewsBoard({
                 </p>
               )}
 
+              {/* The newest video bulletins, above the headlines in any of their views (not while searching or filtering). */}
+              {hasData && !filtering && (view === "sources" || view === "top" || view === "latest") && <BulletinStrip now={now} />}
+
               {hasData && view === "top" && !(filtering && filtered.length === 0) && (
                 <TopStories
                   // A new filter starts from the first page of stories again.
@@ -1497,6 +1501,8 @@ export function NewsBoard({
                   onShareVideo={shareVideo}
                 />
               )}
+
+              {view === "videos" && !searchQuery && <BulletinStrip now={now} />}
 
               {view === "videos" &&
                 (() => {

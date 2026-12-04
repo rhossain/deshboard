@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { OUTLETS, outletContent, outletPath } from "@/lib/directory";
-import { newestByCategory, readFeed, readVideos } from "@/lib/feed";
+import { newestByCategory, readBulletins, readFeed, readVideos } from "@/lib/feed";
+import { BULLETINS_PATH, bulletinPath } from "@/lib/bulletin-site";
 import { languageAlternates, LOCALES, localePath } from "@/lib/i18n";
 import { ABOUT_PATH, CATEGORY_PAGES, categoryPath, SITE_URL, SOURCES_PATH, VIDEOS_PATH } from "@/lib/site";
 
@@ -35,6 +36,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const fetched = feed ? new Date(feed.generatedAt) : built;
   const newest = feed ? newestByCategory(feed) : {};
   const videos = readVideos();
+  const bulletins = readBulletins();
   return [
     ...bothLanguages("/", { lastModified: fetched, changeFrequency: "always", priority: 1 }),
     ...CATEGORY_PAGES.flatMap((c) =>
@@ -61,6 +63,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
         priority: 0.6,
       });
     }),
+    // The video bulletins (Bangla only): the list, and each bulletin's page (not "latest", which repeats one).
+    ...(bulletins?.bulletins.length
+      ? [
+          { url: `${SITE_URL}${BULLETINS_PATH}`, lastModified: new Date(bulletins.bulletins[0].at), changeFrequency: "hourly" as const, priority: 0.7 },
+          ...bulletins.bulletins.map((b) => ({ url: `${SITE_URL}${bulletinPath(b.slug)}`, lastModified: new Date(b.at), changeFrequency: "monthly" as const, priority: 0.6 })),
+        ]
+      : []),
     ...bothLanguages(ABOUT_PATH, { lastModified: ABOUT_UPDATED, changeFrequency: "monthly", priority: 0.5 }),
     ...bothLanguages("/privacy/", { lastModified: LEGAL_UPDATED, changeFrequency: "yearly", priority: 0.2 }),
     ...bothLanguages("/terms/", { lastModified: LEGAL_UPDATED, changeFrequency: "yearly", priority: 0.2 }),

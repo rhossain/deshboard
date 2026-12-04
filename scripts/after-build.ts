@@ -13,7 +13,7 @@
  * screen readers read the attribute from the HTML itself, so here every page under out/bn/ gets
  * `lang="bn"` written in. The 404 page keeps "en" and the script.
  */
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const OUT = join(process.cwd(), "out");
@@ -51,7 +51,9 @@ function* pages(dir: string): Generator<string> {
 
 let fixed = 0;
 let already = 0;
-for (const path of pages(join(OUT, "bn"))) {
+// The Bangla board's pages, and the video bulletins' (Bangla only).
+const bangla = [join(OUT, "bn"), join(OUT, "bulletin")].filter((d) => existsSync(d));
+for (const path of bangla.flatMap((d) => [...pages(d)])) {
   const html = readFileSync(path, "utf8");
   if (/^<!DOCTYPE html><html lang="bn"/i.test(html)) {
     already++;

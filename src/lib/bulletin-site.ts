@@ -107,3 +107,27 @@ export function bulletinsFile(list: Bulletin[], now: number): BulletinsFile {
   }
   return { generatedAt: new Date(now).toISOString(), bulletins: shown };
 }
+
+/** "PT1M12S": a length for schema.org. */
+export function isoDuration(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  return `PT${Math.floor(s / 60) ? `${Math.floor(s / 60)}M` : ""}${s % 60}S`;
+}
+
+/** "১:১২": a length in Bangla digits. */
+export function clockLength(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`.replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[Number(d)]);
+}
+
+/** Which story is on at `t` seconds: the last that has started (-1 before the first). */
+export function chapterAt(stories: { start: number }[], t: number): number {
+  let at = -1;
+  stories.forEach((s, i) => {
+    if (t >= s.start - 0.05) at = i;
+  });
+  return at;
+}
+
+export const bulletinPath = (slug: string) => `/bulletin/${slug}/`;
+export const BULLETINS_PATH = "/bulletin/";
