@@ -460,7 +460,8 @@ async function make(db: Db, id: string): Promise<number> {
     const duration = Math.round(Number(probe.stdout) * 10) / 10 || null;
     say(`- render: ${(bytes.length / 1e6).toFixed(1)} MB, ${duration ?? "?"} s`);
     const media = await storeMedia(id, dir, video, stories.length);
-    if (media) b = await setChannel(db, id, "media", media);
+    // Never the bulletin's undoing: without the channels column (migration 0006 not run yet), the Reel still goes out.
+    if (media) b = await setChannel(db, id, "media", media).catch((e) => (say(`- files: kept, but not recorded (${(e as Error).message}); run the ops workflow's d1-migrate`), b!));
 
     const posting = MODE === "on" && !settings.paused;
     const fb = graphFromEnv(env);
@@ -501,7 +502,7 @@ async function make(db: Db, id: string): Promise<number> {
         }
       }
     }
-    done = await prepareChannels(db, id, fb, caption);
+    done = await prepareChannels(db, id, fb, caption).catch((e) => (say(`- other destinations: not prepared (${(e as Error).message})`), done));
     await syncBulletinTelegram(db, done, tg, review);
     return 0;
   } catch (e) {
