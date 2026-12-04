@@ -20,7 +20,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { BULLETIN_TIMES, bulletinCaption, bulletinSpec, type BulletinStory, bulletinsToDraft, clockBn, draftStory } from "../src/lib/bulletin";
+import { BULLETIN_TIMES, bulletinCaption, bulletinSpec, type BulletinStory, bulletinsToDraft, clockBn, draftStory, bulletinSlots } from "../src/lib/bulletin";
 import { pickBulletin } from "../src/lib/bulletin-pick";
 import { bulletinStep, NEVER_FINISHED, REDRAFTS, stillWorthMaking } from "../src/lib/bulletin-queue";
 import { SCRIPT_MODEL, writeScript } from "../src/lib/bulletin-script";
@@ -88,9 +88,13 @@ async function plan(db: Db): Promise<void> {
     if (await bulletinForSlot(db, slot)) continue;
     if (recent.filter((b) => b.slot === slot && b.status === "rejected").length > REDRAFTS) continue;
     const board = await feed();
-    // No story twice in a day, and none of a rejected draft's.
-    const exclude = new Set(recent.flatMap((b) => b.stories.map((s) => s.key)));
-    const { picks, alternatives } = pickBulletin(pageStories(board.results.flatMap((r) => r.items), now), { now, count: settings.bulletinStories, exclude });
+    // No story twice in a day, and none of a rejected draft's: by id, by its reports and by its subject.
+    const told = recent.flatMap((b) => b.stories);
+    const exclude = new Set(told.map((s) => s.key));
+    // The news of the time since the bulletin before this one was drafted.
+    const before = bulletinSlots(at, times).filter((t) => t < at).pop() ?? at - 24 * 3600_000;
+    const since = before - settings.bulletinLeadMinutes * 60_000;
+    const { picks, alternatives } = pickBulletin(pageStories(board.results.flatMap((r) => r.items), now), { now, count: settings.bulletinStories, exclude, since, told });
     if (picks.length < 3) {
       say(`- ${clockBn(at)}: too few fresh stories for a bulletin (${picks.length}); the next run tries again`);
       continue;

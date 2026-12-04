@@ -239,6 +239,34 @@ test("the picker: fresh, covered, careful, two a section, no story twice", () =>
   assert.deepEqual(pickBulletin([], { now: NOW, count: 5 }).picks, []);
 });
 
+test("the picker: the news since the last bulletin first, and nothing an earlier bulletin told", () => {
+  const H = 3600_000;
+  const since = NOW - 6 * H;
+  const ranked = [
+    // Yesterday's big story, still getting a report now and then: two outlets in the window.
+    { ...story("old", "বাজেট ঘোষণা করলেন অর্থমন্ত্রী", "business", 9, 20 * H), latest: new Date(NOW - H).toISOString() },
+    story("n1", "রেমিট্যান্স বেড়েছে চার মাসে", "business", 4, 2 * H),
+    story("n2", "টস জিতে ব্যাটিংয়ে বাংলাদেশ", "sports", 7, 5 * H),
+    story("n3", "স্টারশিপ ফিরল টাওয়ারে", "tech", 5, 4 * H),
+    story("n4", "ঢাকায় শীতের আগমন", "national", 3, H),
+    story("n5", "মেট্রোরেলের নতুন সময়সূচি ঘোষণা", "national", 6, 3 * H),
+  ];
+  ranked[0].items[1] = { ...ranked[0].items[1], publishedAt: new Date(NOW - H).toISOString() };
+  ranked[0].items[2] = { ...ranked[0].items[2], publishedAt: new Date(NOW - 2 * H).toISOString() };
+  const ids = (list: PostChoice[]) => list.map((c) => c.story.id.split("/")[3]);
+  // By outlets reporting in the window; the old story, with two, only fills the place left.
+  assert.deepEqual(ids(pickBulletin(ranked, { now: NOW, count: 5, since }).picks), ["n2", "n5", "n3", "n1", "n4"]);
+  assert.deepEqual(ids(pickBulletin(ranked, { now: NOW, count: 6, since }).picks), ["n2", "n5", "n3", "n1", "n4", "old"]);
+  // A story of the window older than three hours still counts: the window is the bulletin's, not the last three hours.
+  assert.ok(ids(pickBulletin(ranked, { now: NOW, count: 5, since }).picks).includes("n2"));
+  // Told before: by one of its reports' links though its id has changed, and by its subject though every link is new.
+  const told = [
+    { link: "https://example.com/elsewhere", headline: "অন্য খবর একটি", reports: [{ link: ranked[2].items[3].link }] },
+    { link: "https://example.com/other", headline: "স্টারশিপ ফিরল টাওয়ারে সফলভাবে" },
+  ];
+  assert.deepEqual(ids(pickBulletin(ranked, { now: NOW, count: 5, since, told }).picks), ["n5", "n1", "n4", "old"]);
+});
+
 // ---------- the script writer and the voice, against stand-in services ----------
 
 const ARTICLE = `<html><body><nav><p>মেনু মেনু মেনু মেনু মেনু মেনু মেনু মেনু মেনু মেনু মেনু</p></nav><article>
