@@ -55,6 +55,21 @@ jobs:
           TELEGRAM_ADMIN_CHAT_ID: ${{ vars.TELEGRAM_ADMIN_CHAT_ID }}
           FB_PAGE_ID: ${{ vars.FB_PAGE_ID }}
           FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          # The files kept for the website, the story and Instagram (src/lib/r2.ts): an R2 token on bartaboard-media.
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          MEDIA_URL: ${{ vars.MEDIA_URL }}
+          # The other destinations (src/lib/bulletin-channels.ts): story and Instagram on unless off; YouTube only on.
+          BULLETIN_STORY: ${{ vars.BULLETIN_STORY }}
+          BULLETIN_INSTAGRAM: ${{ vars.BULLETIN_INSTAGRAM }}
+          BULLETIN_YOUTUBE: ${{ vars.BULLETIN_YOUTUBE }}
+          IG_USER_ID: ${{ vars.IG_USER_ID }}
+          # The YouTube Short (src/lib/youtube-upload.ts): the API project's OAuth client and the channel's consent.
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          BULLETIN_DIR: .bulletin
       - if: always()
         uses: actions/upload-artifact@v4
         with:
