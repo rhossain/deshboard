@@ -180,6 +180,8 @@ jobs:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          # The bulletins' numbers (src/lib/bulletin-stats.ts): the YouTube Shorts' public view counts.
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
       # The admin's database (docs/admin.md), exported once a day (the run between 03:00 and 03:15 Dhaka) and kept 30
       # days as this run's artifact "social-db": rows a bad change lost can be read back from it.
