@@ -175,7 +175,11 @@ jobs:
           # The story and the Instagram Reel go out from here at the bulletin's time (each on unless set to off).
           BULLETIN_STORY: ${{ vars.BULLETIN_STORY }}
           BULLETIN_INSTAGRAM: ${{ vars.BULLETIN_INSTAGRAM }}
-          IG_USER_ID: ${{ vars.IG_USER_ID }}
+          IG_USER_ID: ${{ vars.IG_USER_ID }}: ${{ github.token }}
+          # The YouTube Short (src/lib/youtube-upload.ts): the API project's OAuth client and the channel's consent.
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
       # The admin's database (docs/admin.md), exported once a day (the run between 03:00 and 03:15 Dhaka) and kept 30
       # days as this run's artifact "social-db": rows a bad change lost can be read back from it.

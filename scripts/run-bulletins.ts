@@ -20,7 +20,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { BULLETIN_TIMES, bulletinCaption, bulletinSpec, type BulletinStory, bulletinsToDraft, clockBn, draftStory, bulletinSlots } from "../src/lib/bulletin";
+import { BULLETIN_TIMES, bulletinCaption, bulletinShortText, bulletinSpec, type BulletinStory, bulletinsToDraft, clockBn, draftStory, bulletinSlots } from "../src/lib/bulletin";
 import { pickBulletin, type ToldStory, type UpdateVerdict, updateCandidates } from "../src/lib/bulletin-pick";
 import { bulletinStep, NEVER_FINISHED, REDRAFTS, stillWorthMaking } from "../src/lib/bulletin-queue";
 import { judgeUpdate, SCRIPT_MODEL, writeScript } from "../src/lib/bulletin-script";
@@ -28,7 +28,9 @@ import { type Bulletin, type BulletinMedia, bulletinForSlot, getBulletin, insert
 import { findVoice, speak, VOICE_MODEL, VOICE_NAME } from "../src/lib/elevenlabs";
 import { graphFromEnv } from "../src/lib/facebook-graph";
 import { publishStory, publishVideo, setThumbnail, videoLink, videoState } from "../src/lib/facebook-reels";
-import { channelStep, channelSwitches } from "../src/lib/bulletin-channels";
+import { channelStep, channelSwitches, youtubeStep } from "../src/lib/bulletin-channels";
+import { deleteShort, shortLink, uploadShort, youtubeFromEnv } from "../src/lib/youtube-upload";
+import { bulletinSlug } from "../src/lib/bulletin-site";
 import { containerState, prepareReel, publishReel } from "../src/lib/instagram-graph";
 import type { GraphAccess } from "../src/lib/facebook-graph";
 import { durationOf, makeStoryCut, makeWebCopy, type RenderedScene, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
@@ -243,6 +245,23 @@ async function plan(db: Db): Promise<void> {
           say(`- ${clockBn(Date.parse(b.scheduledAt))}: ${name === "story" ? "story" : "Instagram"}: ${(e as Error).message}; the next run tries again`);
         }
       }
+      const yt = youtubeStep(b, now);
+      if (yt !== "none") {
+        touched = true;
+        try {
+          if (yt === "out") await setChannel(db, b.id, "youtube", { ...b.channels.youtube!, state: "posted", at: new Date(now).toISOString() });
+          else {
+            const access = youtubeFromEnv(env);
+            if (access) {
+              await deleteShort(access, b.channels.youtube!.id!);
+              await setChannel(db, b.id, "youtube", { ...b.channels.youtube!, state: "stopped" });
+              say(`- ${clockBn(Date.parse(b.scheduledAt))}: removed from YouTube (the bulletin was stopped)`);
+            }
+          }
+        } catch (e) {
+          say(`- ${clockBn(Date.parse(b.scheduledAt))}: YouTube: ${(e as Error).message}`);
+        }
+      }
       if (touched) {
         const fresh = await getBulletin(db, b.id);
         if (fresh) await syncBulletinTelegram(db, fresh, tg, review);
@@ -319,6 +338,23 @@ async function prepareChannels(db: Db, id: string, fb: GraphAccess, caption: str
     } catch (e) {
       b = await setChannel(db, id, "instagram", { state: "failed", error: (e as Error).message });
       say(`- Instagram: couldn't be prepared (${(e as Error).message})`);
+    }
+  }
+  // YouTube: uploaded now, scheduled for the bulletin's time (YouTube publishes it itself).
+  const yt = youtubeFromEnv(env);
+  if (!sw.youtube) b = await setChannel(db, id, "youtube", { state: "off" });
+  else if (!yt) b = await setChannel(db, id, "youtube", { state: "failed", error: "YT_CLIENT_ID, YT_CLIENT_SECRET or YT_REFRESH_TOKEN isn't set" });
+  else {
+    try {
+      const at = Date.parse(b.scheduledAt);
+      const text = bulletinShortText(at, b.stories, `${SITE}/bulletin/${bulletinSlug(at)}/`);
+      const video = readFileSync(path.resolve(env.BULLETIN_DIR?.trim() || ".bulletin", "bulletin.mp4"));
+      const out = await uploadShort(yt, video, { ...text, at });
+      b = await setChannel(db, id, "youtube", { state: out.scheduled ? "waiting" : "posted", id: out.id, link: shortLink(out.id), ...(out.scheduled ? {} : { at: new Date().toISOString() }) });
+      say(`- YouTube: uploaded as a Short, ${out.scheduled ? "scheduled for its time" : "public now"}`);
+    } catch (e) {
+      b = await setChannel(db, id, "youtube", { state: "failed", error: (e as Error).message });
+      say(`- YouTube: couldn't be uploaded (${(e as Error).message})`);
     }
   }
   return b;

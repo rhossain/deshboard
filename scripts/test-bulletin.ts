@@ -12,6 +12,7 @@ import {
   bulletinsToDraft,
   bulletinSlots,
   bulletinCaption,
+  bulletinShortText,
   bulletinSpec,
   lookAt,
   bulletinTimesOf,
@@ -57,8 +58,9 @@ import type { NewsItem } from "../src/lib/types";
 import { type RenderedScene, STORY_MAX_SECONDS, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
 import { bulletinSlug, bulletinsFile, siteBulletin } from "../src/lib/bulletin-site";
 import { putObject, r2FromEnv } from "../src/lib/r2";
-import { CHANNEL_LATE_MS, channelLine, channelStep, channelSwitches } from "../src/lib/bulletin-channels";
+import { CHANNEL_LATE_MS, channelLine, channelStep, channelSwitches, youtubeStep } from "../src/lib/bulletin-channels";
 import { containerState, prepareReel, publishReel } from "../src/lib/instagram-graph";
+import { deleteShort, shortLink, TITLE_MAX, uploadShort, youtubeFromEnv } from "../src/lib/youtube-upload";
 
 /** What the test uses of node:sqlite, which the project's Node types don't describe yet. */
 interface Sqlite {
@@ -409,6 +411,51 @@ test("R2: a file stored through the S3 API, signed, at its public address", asyn
   assert.equal(seen[0].headers.get("content-type"), "video/mp4");
   const refuse = (async () => new Response("denied", { status: 403 })) as unknown as typeof fetch;
   await assert.rejects(putObject(r2, "k", new Uint8Array(1), "image/jpeg", refuse), /R2 answered 403/);
+});
+
+test("YouTube: the channel's sign-in, the Short scheduled for its time and labelled, and removed", async () => {
+  assert.equal(youtubeFromEnv({ YT_CLIENT_ID: "c" }), null);
+  const yt = youtubeFromEnv({ YT_CLIENT_ID: "cid", YT_CLIENT_SECRET: "secret", YT_REFRESH_TOKEN: "refresh" })!;
+  const seen: { url: string; method: string; headers: Record<string, string>; body: string }[] = [];
+  const google = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const body = init?.body instanceof URLSearchParams ? init.body.toString() : typeof init?.body === "string" ? init.body : "";
+    seen.push({ url, method: init?.method ?? "GET", headers: (init?.headers ?? {}) as Record<string, string>, body });
+    if (url.startsWith("https://oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "acc" }));
+    if (url.includes("uploadType=resumable")) return new Response("", { status: 200, headers: { location: "https://upload.example/session1" } });
+    if (url === "https://upload.example/session1") return new Response(JSON.stringify({ id: "yt123", status: { uploadStatus: "uploaded" } }));
+    if (init?.method === "DELETE") return new Response(null, { status: 204 });
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  const at = Date.parse("2026-12-04T04:00:00.000Z");
+  const out = await uploadShort(yt, new Uint8Array(100), { title: "বুলেটিন", description: "খবর", at }, at - 30 * 60_000, google);
+  assert.deepEqual(out, { id: "yt123", scheduled: true });
+  assert.match(seen[0].body, /grant_type=refresh_token/);
+  assert.match(seen[0].body, /refresh_token=refresh/);
+  const meta = JSON.parse(seen[1].body);
+  assert.equal(seen[1].headers.Authorization, "Bearer acc");
+  assert.equal(seen[1].headers["X-Upload-Content-Length"], "100");
+  assert.deepEqual(meta.status, { privacyStatus: "private", publishAt: "2026-12-04T04:00:00.000Z", selfDeclaredMadeForKids: false, containsSyntheticMedia: true });
+  assert.equal(meta.snippet.categoryId, "25");
+  assert.equal(meta.snippet.defaultAudioLanguage, "bn");
+  assert.equal(seen[2].method, "PUT");
+  // Too near its time: public at once.
+  const now = await uploadShort(yt, new Uint8Array(10), { title: "t", description: "d", at }, at - 60_000, google);
+  assert.equal(now.scheduled, false);
+  assert.equal(JSON.parse(seen[4].body).status.privacyStatus, "public");
+  await deleteShort(yt, "yt123", google);
+  assert.equal(seen[seen.length - 1].method, "DELETE");
+  assert.match(seen[seen.length - 1].url, /videos\?id=yt123$/);
+  assert.equal(shortLink("yt123"), "https://www.youtube.com/shorts/yt123");
+  const refused = (async () => new Response(JSON.stringify({ error: "invalid_grant", error_description: "Token has been expired or revoked." }), { status: 400 })) as unknown as typeof fetch;
+  await assert.rejects(uploadShort(yt, new Uint8Array(1), { title: "t", description: "d" }, at, refused), /invalid_grant, Token has been expired/);
+  // The text: the time in the title, under YouTube's limit; the headlines and the page in the description.
+  const text = bulletinShortText(at, [draftStory(choice())], "https://bartaboard.com/bulletin/2026-12-04-1000/");
+  assert.ok(text.title.length <= TITLE_MAX, String(text.title.length));
+  assert.match(text.title, /^বার্তাবোর্ড বুলেটিন · সকাল ১০টা · ৪ ডিসেম্বর #Shorts$/);
+  assert.ok(text.description.includes(draftStory(choice()).headline));
+  assert.ok(text.description.includes("https://bartaboard.com/bulletin/2026-12-04-1000/"));
+  assert.match(text.description, /AI দিয়ে তৈরি/);
 });
 
 // ---------- the script writer and the voice, against stand-in services ----------
@@ -1144,6 +1191,13 @@ async function table() {
     assert.equal(channelStep(b, "instagram", at), "none");
     assert.equal(channelStep(b, "youtube", at), "none");
     assert.equal(channelLine("story", { state: "failed", error: "x" }), "Facebook story: failed: x");
+    // YouTube publishes itself: out once the time has passed; removed with a stopped bulletin.
+    const y = { ...b, channels: { youtube: { state: "waiting" as const, id: "yt1" } } };
+    assert.equal(youtubeStep(y, at - 1), "none");
+    assert.equal(youtubeStep(y, at), "out");
+    assert.equal(youtubeStep({ ...y, status: "skipped" }, at), "remove");
+    assert.equal(youtubeStep({ ...y, status: "skipped", channels: { youtube: { state: "posted" as const, id: "yt1" } } }, at), "remove");
+    assert.equal(youtubeStep({ ...y, channels: { youtube: { state: "off" as const } } }, at), "none");
     assert.equal(channelLine("youtube", undefined), null);
   });
 

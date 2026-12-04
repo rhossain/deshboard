@@ -278,6 +278,23 @@ export function bulletinCaption(at: number, stories: Pick<BulletinStory, "short"
   return [`বার্তাবোর্ড বুলেটিন · ${clockBn(at)} · ${dayMonthBn(at)}`, "", ...lines, "", "বিস্তারিত: bartaboard.com", "", "#Bartaboard #বাংলাদেশ #খবর"].join("\n");
 }
 
+/** The YouTube Short's title and description: the bulletin's time and date, the headlines and their outlets. */
+export function bulletinShortText(at: number, stories: BulletinStory[], page?: string): { title: string; description: string; tags: string[] } {
+  const title = `বার্তাবোর্ড বুলেটিন · ${clockBn(at)} · ${dayMonthBn(at)} #Shorts`;
+  const lines = stories.map((s, i) => `${bn(i + 1)}. ${s.headline} — ${s.source}${s.more ? ` ও আরও ${bn(s.more)}টি সংবাদমাধ্যম` : ""}`);
+  const description = [
+    `${dateLineBn(at)}, ${clockBn(at)}: এক মিনিটে আজকের প্রধান খবর।`,
+    "",
+    ...lines,
+    "",
+    `বিস্তারিত: ${page ?? "https://bartaboard.com"}`,
+    "কণ্ঠ ও গ্রাফিক্স AI দিয়ে তৈরি; তথ্য সংবাদমাধ্যমগুলোর প্রতিবেদন থেকে। শিরোনাম ও তথ্যের কৃতিত্ব সংশ্লিষ্ট সংবাদমাধ্যমের।",
+    "",
+    "#বাংলাদেশ #খবর #বার্তাবোর্ড",
+  ].join("\n");
+  return { title, description, tags: ["বাংলাদেশ", "খবর", "বুলেটিন", "Bangladesh news", "Bartaboard"] };
+}
+
 /** The renderer's spec for a bulletin going out at `at`. `outlets`: how many the board reads, for the opener. */
 export function bulletinSpec(at: number, stories: BulletinStory[], options: { times?: string[]; outlets?: number } = {}): BulletinSpec {
   const label = (c: Category) => CATEGORIES.find((x) => x.id === c)?.bn ?? "";

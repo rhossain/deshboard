@@ -65,6 +65,11 @@ jobs:
           BULLETIN_INSTAGRAM: ${{ vars.BULLETIN_INSTAGRAM }}
           BULLETIN_YOUTUBE: ${{ vars.BULLETIN_YOUTUBE }}
           IG_USER_ID: ${{ vars.IG_USER_ID }}
+          # The YouTube Short (src/lib/youtube-upload.ts): the API project's OAuth client and the channel's consent.
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          BULLETIN_DIR: .bulletin
       - if: always()
         uses: actions/upload-artifact@v4
         with:

@@ -37,6 +37,18 @@ export function channelStep(b: Bulletin, name: ChannelName, now: number): Channe
   return "post";
 }
 
+/**
+ * The YouTube Short, which YouTube publishes itself at its time: marked out once the time has passed, removed when
+ * the bulletin was stopped or taken down (waiting or out).
+ */
+export function youtubeStep(b: Bulletin, now: number): "out" | "remove" | "none" {
+  const c = b.channels.youtube;
+  if (!c?.id || (c.state !== "waiting" && c.state !== "posted")) return "none";
+  if (b.status === "skipped" || b.status === "failed") return "remove";
+  if (c.state === "waiting" && (b.status === "ready" || b.status === "posted") && now >= Date.parse(b.scheduledAt)) return "out";
+  return "none";
+}
+
 /** A destination's line for Telegram and the admin. */
 export function channelLine(name: ChannelName, c: ChannelState | undefined): string | null {
   if (!c) return null;
