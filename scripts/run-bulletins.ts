@@ -29,6 +29,7 @@ import { findVoice, speak, VOICE_MODEL, VOICE_NAME } from "../src/lib/elevenlabs
 import { graphFromEnv } from "../src/lib/facebook-graph";
 import { publishStory, publishVideo, setThumbnail, videoLink, videoState } from "../src/lib/facebook-reels";
 import { channelStep, channelSwitches, youtubeStep } from "../src/lib/bulletin-channels";
+import { statsDue, statsLine, takeSnapshot } from "../src/lib/bulletin-stats";
 import { deleteShort, shortLink, uploadShort, youtubeFromEnv } from "../src/lib/youtube-upload";
 import { bulletinSlug } from "../src/lib/bulletin-site";
 import { containerState, prepareReel, publishReel } from "../src/lib/instagram-graph";
@@ -266,6 +267,21 @@ async function plan(db: Db): Promise<void> {
         const fresh = await getBulletin(db, b.id);
         if (fresh) await syncBulletinTelegram(db, fresh, tg, review);
       }
+    }
+  }
+  // 6. How they did (bulletin-stats.ts): each bulletin's views a day after its time, then three days; a few a run.
+  let counted = 0;
+  for (const b of await listBulletins(db, { statuses: ["posted"], from: new Date(now - 10 * 86_400_000).toISOString(), to: new Date(now - 86_400_000).toISOString(), limit: 100 })) {
+    const due = statsDue(b, now);
+    if (!due || counted >= 4) continue;
+    counted++;
+    try {
+      const snap = await takeSnapshot(b, { db, fb, youtubeKey: env.YOUTUBE_API_KEY?.trim() || undefined, now });
+      const fresh = await setChannel(db, b.id, "stats", { ...b.channels.stats, [due]: snap });
+      say(`- ${clockBn(Date.parse(b.scheduledAt))} (${b.scheduledAt.slice(0, 10)}), ${due === "d1" ? "a day" : "three days"} on: ${statsLine(snap)}${snap.missing ? `; not read: ${snap.missing.join("; ")}` : ""}`);
+      await syncBulletinTelegram(db, fresh, tg, review);
+    } catch (e) {
+      say(`- ${b.id}: its numbers couldn't be saved (${(e as Error).message})`);
     }
   }
   if (!log.length) say("- nothing due");

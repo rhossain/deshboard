@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { bulletinLockAt, type BulletinStory, type BulletinVisual, draftStory, MAX_SCRIPT_CHARS, MAX_STORIES } from "@/lib/bulletin";
 import { pickBulletin } from "@/lib/bulletin-pick";
 import { destinationLines } from "@/lib/bulletin-channels";
+import { type SlotSummary, statsLine } from "@/lib/bulletin-stats";
 import type { Bulletin, BulletinStatus } from "@/lib/bulletin-store";
 import { CATEGORIES } from "@/lib/categories";
 import { DATA_DIR, type PackedFeed, unpackFeed } from "@/lib/packed";
@@ -242,6 +243,25 @@ function BulletinCard({ bulletin, settings, live, now, onChange, onError }: { bu
           Open on Facebook
         </a>
       )}
+      {(bulletin.channels.stats?.d1 || bulletin.channels.stats?.d3) && (
+        <div className="mt-2 rounded-xl bg-surface-2 px-3 py-2 text-[13px]">
+          {bulletin.channels.stats.d1 && (
+            <p>
+              <span className="font-semibold">After a day:</span> {statsLine(bulletin.channels.stats.d1)}
+            </p>
+          )}
+          {bulletin.channels.stats.d3 && (
+            <p>
+              <span className="font-semibold">After three days:</span> {statsLine(bulletin.channels.stats.d3)}
+            </p>
+          )}
+          {(bulletin.channels.stats.d3 ?? bulletin.channels.stats.d1)?.missing?.map((m) => (
+            <p key={m} className="text-muted">
+              Not read: {m}
+            </p>
+          ))}
+        </div>
+      )}
       {destinationLines(bulletin, "").length > 0 && (
         <ul className="mt-2 space-y-1 text-[13px]">
           {destinationLines(bulletin, "").map((d) => (
@@ -338,6 +358,75 @@ function BulletinCard({ bulletin, settings, live, now, onChange, onError }: { bu
       </div>
       {dirty && bulletin.status === "approved" && <p className="mt-2 text-xs text-muted">Saving changed scripts takes the approval back: approve it again afterwards.</p>}
     </article>
+  );
+}
+
+/**
+ * How each time of day did over the last 30 days: the bulletins with a day's numbers, their average views (all, and
+ * each destination's), the Reel's average watch time, and the best and the worst. A time is worth moving only once
+ * it has about ten and stays well behind the others.
+ */
+function TimesPerformance({ summary, times }: { summary: SlotSummary[]; times: string[] }) {
+  const n = (x: number) => x.toLocaleString("en-US");
+  const rows = [...summary, ...times.filter((t) => !summary.some((s) => s.slot === t)).map((t) => ({ slot: t, count: 0 }) as Partial<SlotSummary> & { slot: string; count: number })];
+  const top = Math.max(1, ...summary.map((s) => s.views));
+  const enough = summary.filter((s) => s.count >= 10).length >= 2;
+  return (
+    <section className="rounded-2xl border border-line bg-surface p-4">
+      <h3 className="text-sm font-semibold">How each time does</h3>
+      <p className="mt-0.5 text-[13px] text-muted">
+        Views a day after each bulletin went out, last 30 days, averaged by time of day.{" "}
+        {enough ? "Enough to compare: a time well behind the others for two weeks is worth moving." : "Too few yet to compare: wait for about ten bulletins at each time."}
+      </p>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[620px] text-left text-[13px]">
+          <thead className="text-muted">
+            <tr>
+              <th className="py-1 pr-3 font-semibold">Time</th>
+              <th className="py-1 pr-3 font-semibold">Bulletins</th>
+              <th className="py-1 pr-3 font-semibold">Avg views</th>
+              <th className="py-1 pr-3 font-semibold">Reel</th>
+              <th className="py-1 pr-3 font-semibold">Instagram</th>
+              <th className="py-1 pr-3 font-semibold">YouTube</th>
+              <th className="py-1 pr-3 font-semibold">Website</th>
+              <th className="py-1 pr-3 font-semibold">Reel watched</th>
+              <th className="py-1 font-semibold">Best · worst</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.slot} className="border-t border-line">
+                <td className="py-1.5 pr-3 font-semibold tabular-nums">{r.slot}</td>
+                <td className="py-1.5 pr-3 tabular-nums">{r.count}</td>
+                {r.count ? (
+                  <>
+                    <td className="py-1.5 pr-3">
+                      <span className="flex items-center gap-2 tabular-nums">
+                        <span className="inline-block h-2 rounded-full bg-accent" style={{ width: `${Math.max(4, Math.round((r.views! / top) * 80))}px` }} />
+                        {n(r.views!)}
+                      </span>
+                    </td>
+                    <td className="py-1.5 pr-3 tabular-nums">{n(r.reel!)}</td>
+                    <td className="py-1.5 pr-3 tabular-nums">{n(r.instagram!)}</td>
+                    <td className="py-1.5 pr-3 tabular-nums">{n(r.youtube!)}</td>
+                    <td className="py-1.5 pr-3 tabular-nums">{n(r.web!)}</td>
+                    <td className="py-1.5 pr-3 tabular-nums">{r.watchS != null ? `${r.watchS} s` : "–"}</td>
+                    <td className="py-1.5 tabular-nums text-muted">
+                      {r.best ? `${n(r.best.views)} (${r.best.at.slice(5, 10)})` : "–"}
+                      {r.worst ? ` · ${n(r.worst.views)} (${r.worst.at.slice(5, 10)})` : ""}
+                    </td>
+                  </>
+                ) : (
+                  <td colSpan={7} className="py-1.5 text-muted">
+                    no numbers yet
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -568,6 +657,8 @@ export function BulletinsView({ onError, onNotice }: Props) {
           </button>
         )}
       </div>
+
+      <TimesPerformance summary={data.summary ?? []} times={data.settings.bulletinTimes ?? ["10:00", "16:00", "21:00"]} />
 
       {making && (
         <NewBulletin

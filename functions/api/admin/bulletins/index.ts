@@ -8,6 +8,7 @@
 import { actionContext, answer, readJson } from "../../../../src/lib/admin-api";
 import { bulletinsLive, guard, storiesOf, syncBulletin } from "../../../../src/lib/bulletin-admin";
 import { createBulletin, listBulletins } from "../../../../src/lib/bulletin-store";
+import { slotSummary } from "../../../../src/lib/bulletin-stats";
 import { queueSettings } from "../../../../src/lib/social-settings";
 import { readSettings } from "../../../../src/lib/social-store";
 import type { Handler } from "../_middleware";
@@ -17,7 +18,9 @@ export const onRequestGet: Handler = ({ env, data }) =>
     const { db } = actionContext(env, `panel:${data.admin.email}`);
     const now = Date.now();
     const bulletins = await listBulletins(db, { from: new Date(now - 30 * 3600_000).toISOString(), to: new Date(now + 48 * 3600_000).toISOString(), limit: 80 });
-    return { now: new Date(now).toISOString(), live: await bulletinsLive(db), settings: queueSettings(await readSettings(db)), bulletins };
+    // How each time of day does: the last 30 days' bulletins with a day's numbers (bulletin-stats.ts).
+    const out = await listBulletins(db, { statuses: ["posted"], from: new Date(now - 30 * 86_400_000).toISOString(), to: new Date(now).toISOString(), limit: 200 });
+    return { now: new Date(now).toISOString(), live: await bulletinsLive(db), settings: queueSettings(await readSettings(db)), bulletins, summary: slotSummary(out) };
   });
 
 export const onRequestPost: Handler = ({ request, env, data, waitUntil }) =>

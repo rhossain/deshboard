@@ -1,4 +1,5 @@
 /** The admin page's calls to /api/admin (functions/api/admin), and the shapes they answer with. */
+import type { SlotSummary } from "@/lib/bulletin-stats";
 import type { BulletinStory } from "@/lib/bulletin";
 import type { Bulletin } from "@/lib/bulletin-store";
 import type { Block, Card, NewSavedItem, Platform, Policy, SavedItem, SocialPost } from "@/lib/social-store";
@@ -36,6 +37,8 @@ export interface BulletinsData {
   live: boolean;
   settings: QueueSettings;
   bulletins: Bulletin[];
+  /** How each time of day did over the last 30 days (src/lib/bulletin-stats.ts). */
+  summary?: SlotSummary[];
 }
 
 export interface Health {

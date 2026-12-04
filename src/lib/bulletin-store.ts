@@ -5,6 +5,7 @@
  * bulletin.ts; choosing stories and writing scripts are in the scripts.
  */
 import { bulletinLockAt, bulletinProblems, type BulletinStory, MAX_STORIES } from "./bulletin";
+import type { BulletinStats } from "./bulletin-stats";
 import type { Db, SqlValue } from "./social-db";
 import { audit, newId } from "./social-store";
 
@@ -47,6 +48,8 @@ export interface ChannelState {
 
 /** A bulletin beyond the Facebook Reel (fbPostId): its files, and the other destinations (migrations/0006). */
 export interface BulletinChannels {
+  /** How it did: views on each destination a day, then three days, after it went out (bulletin-stats.ts). */
+  stats?: BulletinStats;
   media?: BulletinMedia;
   story?: ChannelState;
   instagram?: ChannelState;

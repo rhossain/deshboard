@@ -19,7 +19,7 @@ These settings sit beside the Page's own lead (40 minutes) and lock (5 minutes),
 - `migrations/0005_bulletin.sql`: the `bulletins` table, one row a bulletin: draft → approved → rendering → ready → posting → posted, or rejected, skipped, failed, dry. One live bulletin per time of the table; none of that for ones made by hand. Apply with the ops workflow's `d1-migrate`.
 - `src/lib/bulletin.ts`: the times (`bulletinSlots`, `bulletinsToDraft`, `bulletinLockAt`), Bangla labels (`clockBn`, `dateLineBn`, `nextLineBn`), each section's colour, a story as the picker drafts it (`draftStory`: the headline as the script and the outlets carrying it as the graphic, both true without reading the article), what stops a bulletin (`bulletinProblems`) and the renderer's spec (`bulletinSpec`).
 - `src/lib/bulletin-store.ts`: the rows and what a person does to one: `createBulletin` (by hand, for now or any time ahead), `editBulletin` (stories, scripts, caption, time; closed at the lock for the table's, open for one made by hand; an approved one whose script changes goes back to draft), `approveBulletin`, `rejectBulletin`, `skipBulletin`, `reopenBulletin`. Every change is made against the version read and written to the audit log.
-- `npm run test:bulletin`: 56 checks of all of this, on the real schema.
+- `npm run test:bulletin`: 58 checks of all of this, on the real schema.
 
 ## Scripts and voice
 
@@ -67,6 +67,23 @@ To switch it on: push `static-export`; copy `deploy.yml`, `ops.yml` and `bulleti
 **The website** (`src/lib/bulletin-site.ts`, `src/components/bulletin/`): `scripts/export-bulletins.ts` writes `public/data/bulletins.json` before the build (the last 30 days; the live site's file kept when the database can't be read). The board shows the newest above the headlines; the player plays it full screen, with the stories as chapters and each story's article a tap away; each bulletin's page has the player inline, the chapters with their transcripts, Open Graph video and schema.org VideoObject with a Clip per story (`?t=` starts it there). `/bulletin/latest/` is the newest.
 
 **YouTube setup**: a Google Cloud project with the YouTube Data API v3, an OAuth client (web, redirect `https://developers.google.com/oauthplayground`), the consent screen in production with the scope `https://www.googleapis.com/auth/youtube`, the channel's refresh token from the OAuth Playground; secrets `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`. Then the YouTube API Services audit form: until the audit passes, uploads through the API are locked private for good, so `BULLETIN_YOUTUBE` stays unset until then.
+
+## Numbers
+
+To choose the times by who watches (`src/lib/bulletin-stats.ts`): a day after each bulletin went out, and again after three days (Instagram's numbers can arrive up to 48 hours late), the timed run reads its views on every destination and keeps them on the bulletin (`channels.stats`), at most four bulletins a run:
+
+| Destination | What | From | Needs |
+| --- | --- | --- | --- |
+| Facebook Reel | plays, reach, average watch time | `/{video}/video_insights` | `read_insights` on FB_PAGE_TOKEN |
+| Instagram Reel | views, reach, average watch time | `/{media}/insights` | `instagram_manage_insights` on FB_PAGE_TOKEN |
+| YouTube Short | views | videos.list statistics | `YOUTUBE_API_KEY` |
+| Website | plays | `bulletin_plays` (migration 0007) | — |
+
+The Page's story isn't counted. Whatever can't be read is noted on the bulletin ("Not read: … needs the read_insights permission"), never fatal.
+
+The website counts a play once per bulletin per visit (`functions/api/bulletin-play.ts`, from the player): a count per bulletin and day, nothing about who played it, only from the site's own pages and only for a bulletin that went out.
+
+The admin's Bulletins tab opens with **How each time does**: the last 30 days' bulletins with a day's numbers, by time of day: how many, the average views (all, and each destination's), the Reel's average watch time, the best and the worst. Each card shows its own numbers, and so does its Telegram message. A time is worth moving once it has about ten bulletins and stays well behind the others for two weeks; move one at a time (Times and timing), keeping the others as they are.
 
 ## In the admin
 

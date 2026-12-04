@@ -5,6 +5,7 @@
  */
 import { bulletinLockAt, clockBn } from "./bulletin";
 import { destinationLines } from "./bulletin-channels";
+import { statsLine } from "./bulletin-stats";
 import { type Bulletin, bulletinEditable, updateBulletin } from "./bulletin-store";
 import type { Db } from "./social-db";
 import { editMessage, type InlineButton, sendMessage, type TelegramAccess } from "./telegram";
@@ -59,6 +60,9 @@ export function bulletinReviewText(b: Bulletin, o: BulletinReviewOptions): strin
   const head = `🎬 Video bulletin · ${clockBn(at)} (${dhakaClock(at)})${b.kind === "manual" ? " · by hand" : ""}${o.trial ? " · trial" : ""}`;
   const stories = b.stories.map((s, i) => `${i + 1}. ${s.update ? `🔄 Update${s.update.what ? ` (${s.update.what})` : ""}: ` : ""}${s.script}\n   — ${s.source}${s.more ? ` +${s.more}` : ""} · ${GRAPHIC[s.visual.type] ?? s.visual.type}`);
   const where = destinationLines(b, SITE).map((d) => `• ${d.label}: ${d.state}${d.link ? `\n  ${d.link}` : ""}`);
+  const st = b.channels.stats;
+  const numbers = [st?.d1 && `📊 After a day: ${statsLine(st.d1)}`, st?.d3 && `📊 After three days: ${statsLine(st.d3)}`].filter((x): x is string => !!x);
+  where.push(...numbers);
   return [head, stateLine(b, o), ...(where.length ? ["", ...where] : []), "", ...stories, ...(b.note ? ["", `Notes: ${b.note}`] : [])].join("\n");
 }
 

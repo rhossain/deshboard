@@ -61,6 +61,7 @@ import { putObject, r2FromEnv } from "../src/lib/r2";
 import { CHANNEL_LATE_MS, channelLine, channelStep, channelSwitches, destinationLines, youtubeStep } from "../src/lib/bulletin-channels";
 import { containerState, prepareReel, publishReel } from "../src/lib/instagram-graph";
 import { deleteShort, shortLink, TITLE_MAX, uploadShort, youtubeFromEnv } from "../src/lib/youtube-upload";
+import { instagramNumbers, reelNumbers, slotSummary, statsDue, statsLine, takeSnapshot, totalViews, webPlays, youtubeNumbers } from "../src/lib/bulletin-stats";
 
 /** What the test uses of node:sqlite, which the project's Node types don't describe yet. */
 interface Sqlite {
@@ -733,6 +734,12 @@ function fakeGraph(calls: GraphCall[], state: Record<string, unknown> = { video_
     if (url.endsWith("/IG1/media_publish")) return json({ id: "igm_1" });
     if (params.fields === "status_code,status") return json({ status_code: String(state.ig ?? "FINISHED") });
     if (params.fields === "permalink") return json({ permalink: "https://www.instagram.com/reel/abc/" });
+    if (url.split("?")[0].endsWith("/video_insights")) {
+      if (state.insights === "denied") return new Response(JSON.stringify({ error: { message: "(#10) Requires read_insights permission", code: 10 } }), { status: 400 });
+      if (params.metric.startsWith("blue_reels")) return json({ data: [{ name: "blue_reels_play_count", values: [{ value: 1240 }] }, { name: "post_impressions_unique", values: [{ value: 990 }] }, { name: "post_video_avg_time_watched", values: [{ value: 23456 }] }] });
+      return json({ data: [{ name: "total_video_views", values: [{ value: 50 }] }] });
+    }
+    if (url.split("?")[0].endsWith("/igm_1/insights")) return json({ data: [{ name: "views", values: [{ value: 310 }] }, { name: "reach", values: [{ value: 280 }] }, { name: "ig_reels_avg_watch_time", values: [{ value: 9100 }] }] });
     if (method === "DELETE") return json({ success: true });
     if (params.fields === "access_token") return json({ access_token: "page-token" });
     if (params.fields === "permalink_url") return json({ permalink_url: "/reel/999/" });
@@ -889,6 +896,21 @@ async function facebook() {
       assert.equal((await containerState(access, id)).state, "failed");
       assert.deepEqual(await publishReel(access, id), { id: "igm_1", permalink: "https://www.instagram.com/reel/abc/" });
       assert.equal(calls.find((c) => c.url.endsWith("/IG1/media_publish"))!.params.creation_id, "cont_1");
+    } finally {
+      undo();
+    }
+  });
+
+  await test("the numbers: the Reel's plays, reach and watch time; Instagram's views; a missing permission said plainly", async () => {
+    const calls: GraphCall[] = [];
+    const state: Record<string, unknown> = {};
+    const undo = fakeGraph(calls, state);
+    try {
+      assert.deepEqual(await reelNumbers(access, "vid_1"), { plays: 1240, reach: 990, avgWatchS: 23.5 });
+      assert.equal(calls.find((c) => c.url.endsWith("/vid_1/video_insights"))!.params.access_token, "page-token");
+      assert.deepEqual(await instagramNumbers(access, "igm_1"), { views: 310, reach: 280, avgWatchS: 9.1 });
+      state.insights = "denied";
+      await assert.rejects(reelNumbers(access, "vid_1"), /read_insights/);
     } finally {
       undo();
     }
@@ -1219,6 +1241,53 @@ async function table() {
     assert.match(text, /• Instagram Reel: failed: EXPIRED/);
     // Nothing for a draft yet.
     assert.deepEqual(destinationLines({ ...b, status: "draft", channels: {} }), []);
+  });
+
+  await test("a bulletin's numbers: when they are due, a snapshot of each destination, and each time of day summed up", async () => {
+    const day = 86_400_000;
+    const at = Date.parse("2026-11-15T04:00:00.000Z");
+    const b = { ...(await createBulletin(db, { stories }, "panel:test", now)), scheduledAt: new Date(at).toISOString(), status: "posted" as const, fbPostId: "vid_1", channels: {} };
+    assert.equal(statsDue(b, at + day - 1), null);
+    assert.equal(statsDue(b, at + day), "d1");
+    assert.equal(statsDue({ ...b, channels: { stats: { d1: { at: "x" } } } }, at + 2 * day), null);
+    assert.equal(statsDue({ ...b, channels: { stats: { d1: { at: "x" } } } }, at + 3 * day), "d3");
+    assert.equal(statsDue({ ...b, status: "skipped" }, at + day), null);
+    // The website's plays: a count a day, nothing more.
+    await db.run("INSERT INTO bulletin_plays (bulletin_id, day, plays) VALUES (?, ?, 1) ON CONFLICT (bulletin_id, day) DO UPDATE SET plays = plays + 1", [b.id, "2026-11-15"]);
+    await db.run("INSERT INTO bulletin_plays (bulletin_id, day, plays) VALUES (?, ?, 1) ON CONFLICT (bulletin_id, day) DO UPDATE SET plays = plays + 1", [b.id, "2026-11-15"]);
+    await db.run("INSERT INTO bulletin_plays (bulletin_id, day, plays) VALUES (?, ?, 1) ON CONFLICT (bulletin_id, day) DO UPDATE SET plays = plays + 1", [b.id, "2026-11-16"]);
+    assert.equal(await webPlays(db, b.id), 3);
+    // A snapshot: what can't be read is listed, the rest kept.
+    const yt = (async () => new Response(JSON.stringify({ items: [{ statistics: { viewCount: "95" } }] }))) as unknown as typeof fetch;
+    const media = { video: "v", web: "w", story: "s", cover: "c", duration: 60, storyDuration: 58, storyKeeps: 5, chapters: [] as [number, number][] };
+    const full = { ...b, channels: { media, instagram: { state: "posted" as const, id: "igm_1" }, youtube: { state: "posted" as const, id: "yt1" } } };
+    const snap = await takeSnapshot(full, { db, fb: null, youtubeKey: "k", fetchImpl: yt, now: at + day });
+    assert.deepEqual(snap.youtube, { views: 95 });
+    assert.deepEqual(snap.web, { plays: 3 });
+    assert.equal(snap.reel, undefined);
+    const noKey = await takeSnapshot(full, { db, fb: null, now: at + day });
+    assert.deepEqual(noKey.missing, ["YouTube: YOUTUBE_API_KEY isn't set"]);
+    assert.deepEqual(await youtubeNumbers("k", "yt1", yt), { views: 95 });
+    // By time of day: averages, the best and the worst; busiest first; those without a day's numbers left out.
+    const mk = (id: string, iso: string, reel: number, web: number) => ({ ...b, id, scheduledAt: iso, channels: { stats: { d1: { at: iso, reel: { plays: reel, avgWatchS: 20 }, web: { plays: web } } } } });
+    const list = [
+      mk("a", "2026-11-15T04:00:00.000Z", 1000, 10),
+      mk("b", "2026-11-16T04:00:00.000Z", 600, 10),
+      mk("c", "2026-11-15T15:00:00.000Z", 2000, 50),
+      { ...b, id: "d", scheduledAt: "2026-11-17T04:00:00.000Z" },
+    ];
+    const sum = slotSummary(list);
+    assert.deepEqual(sum.map((x) => [x.slot, x.count, x.views]), [["21:00", 1, 2050], ["10:00", 2, 810]]);
+    assert.equal(sum[1].reel, 800);
+    assert.equal(sum[1].watchS, 20);
+    assert.deepEqual([sum[1].best?.id, sum[1].worst?.id], ["a", "b"]);
+    assert.equal(sum[0].worst, null);
+    assert.equal(totalViews(mk("a", "2026-11-15T04:00:00.000Z", 1000, 10).channels.stats.d1), 1010);
+    assert.equal(statsLine({ at: "x", reel: { plays: 1240, avgWatchS: 23.5 }, instagram: { views: 310 }, web: { plays: 22 } }), "Reel 1,240 (avg 23.5 s watched) · Instagram 310 · website 22 (1,572 in all)");
+    assert.equal(statsLine({ at: "x" }), "no numbers yet");
+    // Telegram's message carries them.
+    const told = bulletinReviewText({ ...full, channels: { ...full.channels, stats: { d1: { at: "x", reel: { plays: 1240 } } } } }, { lockMinutes: 30, trial: false, now: at + day });
+    assert.match(told, /📊 After a day: Reel 1,240/);
   });
 
   await test("a destination's state is set alone, the others kept", async () => {

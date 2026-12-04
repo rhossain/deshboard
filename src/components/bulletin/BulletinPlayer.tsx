@@ -12,6 +12,20 @@ import { CATEGORIES } from "@/lib/categories";
 import { ArrowUpRightIcon, ChevronIcon, CloseIcon } from "../ui";
 
 const SECTION = new Map(CATEGORIES.map((c) => [c.id, c.bn]));
+
+/** Bulletins whose play was counted in this visit: each once (functions/api/bulletin-play.ts). */
+const counted = new Set<string>();
+function countPlay(id: string) {
+  if (counted.has(id)) return;
+  counted.add(id);
+  try {
+    if (sessionStorage.getItem(`bp:${id}`)) return;
+    sessionStorage.setItem(`bp:${id}`, "1");
+  } catch {
+    // No storage: counted once in this page.
+  }
+  void fetch("/api/bulletin-play", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }), keepalive: true }).catch(() => undefined);
+}
 const bn = (n: number) => String(n).replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[Number(d)]);
 
 export function BulletinPlayer({
@@ -145,6 +159,7 @@ export function BulletinPlayer({
       playsInline
       preload="metadata"
       onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+      onPlaying={() => countPlay(b.id)}
       onEnded={() => overlay && index < bulletins.length - 1 && go(1)}
       className={overlay ? "h-full max-h-[100dvh] w-auto max-w-full bg-black object-contain" : "aspect-[9/16] w-full rounded-3xl bg-black object-cover shadow-card"}
       aria-label={`বার্তাবোর্ড বুলেটিন, ${b.label}, ${b.dateLine}`}
