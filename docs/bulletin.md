@@ -19,7 +19,7 @@ These settings sit beside the Page's own lead (40 minutes) and lock (5 minutes),
 - `migrations/0005_bulletin.sql`: the `bulletins` table, one row a bulletin: draft → approved → rendering → ready → posting → posted, or rejected, skipped, failed, dry. One live bulletin per time of the table; none of that for ones made by hand. Apply with the ops workflow's `d1-migrate`.
 - `src/lib/bulletin.ts`: the times (`bulletinSlots`, `bulletinsToDraft`, `bulletinLockAt`), Bangla labels (`clockBn`, `dateLineBn`, `nextLineBn`), each section's colour, a story as the picker drafts it (`draftStory`: the headline as the script and the outlets carrying it as the graphic, both true without reading the article), what stops a bulletin (`bulletinProblems`) and the renderer's spec (`bulletinSpec`).
 - `src/lib/bulletin-store.ts`: the rows and what a person does to one: `createBulletin` (by hand, for now or any time ahead), `editBulletin` (stories, scripts, caption, time; closed at the lock for the table's, open for one made by hand; an approved one whose script changes goes back to draft), `approveBulletin`, `rejectBulletin`, `skipBulletin`, `reopenBulletin`. Every change is made against the version read and written to the audit log.
-- `npm run test:bulletin`: 47 checks of all of this, on the real schema.
+- `npm run test:bulletin`: 47 checks (the look by time among them) of all of this, on the real schema.
 
 ## Scripts and voice
 
@@ -121,6 +121,22 @@ Graphics:
 - `{"type":"points","title":…,"items":[…]}`: two or three short facts. What a story gets when nothing else fits.
 
 Text in graphics must come from the story's sources; the renderer shows what it is given.
+
+## Three looks
+
+Each bulletin has the look of its time of day (`lookAt` in `bulletin.ts`, `look` in the spec), so the day's three don't look alike:
+
+- **Morning** (04:00–12:59, the 10:00 bulletin): light paper, a sun rising in the opener, scenes changing with a sweep up from below, the light logo.
+- **Afternoon** (13:00–17:59, the 16:00 bulletin): Bartaboard's dark board, rings in the opener, scenes changing across.
+- **Night** (18:00–03:59, the 21:00 bulletin): navy and gold among stars, the headline above the graphic, the headline list as an index, scenes changing through a circle opening; the cover's time in gold.
+
+The section colours are the same in all three (on the morning's paper, their text is deepened to read). Colours are the CSS variables of `body[data-look]` in `template.html`; what the looks draw and move differently is in its script (`LOOK`). A bulletin made by hand takes the look of its time. `--look night` draws any spec in a look.
+
+## Nothing cut, nothing overlapping
+
+Text is fitted, never cut: a headline takes up to three lines and gets smaller, or four lines smaller still; a line of the headline list up to three lines, smaller; the source line drops "আরও …টি সংবাদমাধ্যমে" before it would run past the edge; a team's name shrinks to its badge; the cover's further headlines shrink or take two lines, and one that doesn't fit is left off whole.
+
+`layoutProblems` in the template is the check: drawn once each scene has settled, it lists text past the picture's edge or out of the box that clips it, text shortened with "…" or with lines it doesn't show, any words left out of a headline, and blocks that overlap. Every render runs it and logs the result ("layout: nothing out of place"); `--check` runs only it and fails on a problem. `scripts/bulletin/stress.json` is a worst case (six stories, every text at the longest the system allows, every graphic at its fullest, all marked as updates): `node scripts/render-bulletin.mjs scripts/bulletin/stress.json --check --look morning` (and afternoon, night) passes.
 
 ## The cover
 

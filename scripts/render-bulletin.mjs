@@ -1,6 +1,7 @@
 // Renders a video bulletin (1080×1920, 30 fps, H.264 + AAC) from a bulletin spec.
 //
-//   node scripts/render-bulletin.mjs <spec.json> [--out bulletin.mp4] [--jobs 2] [--stills 2.5,12]
+//   node scripts/render-bulletin.mjs <spec.json> [--out bulletin.mp4] [--jobs 2] [--stills 2.5,12] [--check]
+//   --check: only the layout check (template.html layoutProblems), which every render also runs and logs
 //
 // The spec is described in docs/bulletin.md. The picture is scripts/bulletin/template.html, drawn
 // frame by frame in headless Chrome; the sound is the theme stems in assets/bulletin/audio plus one
@@ -27,12 +28,13 @@ const flag = (name, fallback) => {
 };
 const specPath = args.find((a, i) => !a.startsWith("--") && !(args[i - 1] ?? "").startsWith("--"));
 if (!specPath) {
-  console.error("usage: node scripts/render-bulletin.mjs <spec.json> [--out bulletin.mp4] [--jobs 2] [--stills 2.5,12]");
+  console.error("usage: node scripts/render-bulletin.mjs <spec.json> [--out bulletin.mp4] [--jobs 2] [--stills 2.5,12] [--check] [--look night]");
   process.exit(2);
 }
 const out = path.resolve(flag("out", "bulletin.mp4"));
 const jobs = Math.max(1, Number(flag("jobs", "2")) || 2);
 const stills = flag("stills", null);
+const checkOnly = args.includes("--check");
 
 function chromePath() {
   const places = [
@@ -129,6 +131,8 @@ const round = (wt) => wt.map(([a, b]) => [Math.round(a * 1000) / 1000, Math.roun
 
 // ---------- the spec ----------
 const spec = JSON.parse(fs.readFileSync(specPath, "utf8"));
+// --look morning|afternoon|night: draws the spec in that look, whatever it says (to check a look).
+if (flag("look", null)) spec.look = flag("look", null);
 if (!Array.isArray(spec.stories) || spec.stories.length < 1 || spec.stories.length > 6) {
   throw new Error("a bulletin needs 1 to 6 stories");
 }
@@ -180,7 +184,21 @@ try {
   const scenes = await first.evaluate(() => window.SCENES);
   const total = scenes[scenes.length - 1].e;
 
-  if (stills) {
+  // The layout check: every scene drawn once it has settled, the cover at its first frame.
+  const problems = [];
+  await first.evaluate(() => window.render(0));
+  problems.push(...(await first.evaluate(() => window.layoutProblems("cover"))));
+  for (const s of scenes) {
+    const at = s.k === "close" ? s.s + s.d - 0.45 : s.k === "open" ? s.s + s.d - 0.45 : s.s + Math.min(s.d - 0.5, 3.4);
+    await first.evaluate((x) => window.render(x), at);
+    const where = s.k === "story" ? `story ${s.i + 1}` : s.k === "run" ? "headline list" : s.k === "open" ? "opener" : "closer";
+    problems.push(...(await first.evaluate((w) => window.layoutProblems(w), where)));
+  }
+  if (problems.length) console.error(`layout: ${problems.length} problem(s)\n- ${problems.join("\n- ")}`);
+  else console.log("layout: nothing out of place");
+  if (checkOnly) {
+    process.exitCode = problems.length ? 1 : 0;
+  } else if (stills) {
     const dir = path.join(path.dirname(out), "stills");
     fs.mkdirSync(dir, { recursive: true });
     for (const t of stills.split(",").map(Number)) {

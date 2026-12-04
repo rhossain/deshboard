@@ -13,6 +13,7 @@ import {
   bulletinSlots,
   bulletinCaption,
   bulletinSpec,
+  lookAt,
   bulletinTimesOf,
   type BulletinStory,
   clockBn,
@@ -193,6 +194,11 @@ test("the renderer's spec", () => {
   assert.equal(spec.slotLabel, "বিকেল ৪টা");
   assert.equal(spec.slotChip, "বিকেল ৪টা · ১৫ নভেম্বর");
   assert.equal(spec.dateLine, "রবিবার, ১৫ নভেম্বর ২০২৬");
+  // The look, by the time of day: the table's three bulletins get three.
+  const dhakaAt = (h: number, m = 0) => Date.parse(`2026-11-15T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00+06:00`);
+  assert.deepEqual(["10:00", "16:00", "21:00"].map((x) => lookAt(dhakaAt(Number(x.slice(0, 2))))), ["morning", "afternoon", "night"]);
+  assert.deepEqual([[4, 0], [12, 59], [13, 0], [17, 59], [18, 0], [3, 59]].map(([h, m]) => lookAt(dhakaAt(h, m))), ["morning", "morning", "afternoon", "afternoon", "night", "night"]);
+  assert.equal(spec.look, lookAt(at));
   assert.equal(spec.tagline, "৫৯টি সংবাদমাধ্যম · এক বোর্ডে");
   assert.equal(spec.nextLine, "পরের বুলেটিন রাত ৯টায়");
   assert.equal(spec.stories[0].section, "অর্থনীতি");

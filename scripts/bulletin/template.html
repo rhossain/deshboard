@@ -13,91 +13,121 @@
 @font-face{font-family:NSB;src:url(__FONTS__/NotoSansBengali-Medium.ttf);font-weight:500}
 @font-face{font-family:NSB;src:url(__FONTS__/NotoSansBengali-Bold.ttf);font-weight:700}
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{width:1080px;height:1920px;overflow:hidden;background:#0b0d0f}
-body{font-family:NSB,sans-serif;font-weight:500;color:#ebe8e2;position:relative}
+/* Three looks, one per time of day (SPEC.look): the afternoon's is Bartaboard's own dark board, the morning's a light
+   paper, the night's a navy desk with gold. Colours come from these variables; layout and motion differences are in
+   the script (LOOK). */
+body{--bg:#0b0d0f;--ink:#fff;--text:#ebe8e2;--soft:#c9c5bd;--muted:#999da4;--dim:#63666c;--panel:#16181b;--panel2:#101214;--line:#272a2f;--line2:#2b2f35;
+ --card:linear-gradient(160deg,#1b1e22,#121416);--capbg:#101214e6;--capdim:#6f737a;--fact:#0b0d0f;--brand:#0c6b4f;--hi:#5ccaa0;--gold:#d4ae62;--on:#0b0d0f;--btn:#0b0d0f;
+ --grid:linear-gradient(#ffffff0a 2px,transparent 2px),linear-gradient(90deg,#ffffff0a 2px,transparent 2px);--gridsize:120px 120px;--glowo:.34;
+ --cover:radial-gradient(circle at 85% 8%,#0c6b4f 0,transparent 46%),radial-gradient(circle at 0% 100%,#0c6b4f88 0,transparent 42%),#0b0d0f;--shadow:none}
+body[data-look=morning]{--bg:#f4eee2;--ink:#15181c;--text:#2a2e34;--soft:#4a4f57;--muted:#6c7079;--dim:#a29c8f;--panel:#fffdf8;--panel2:#fbf6ec;--line:#e3dac7;--line2:#dcd2bd;
+ --card:linear-gradient(160deg,#ffffff,#f8f2e6);--capbg:#fffdf8f2;--capdim:#b5ae9f;--fact:#f6f0e4;--brand:#0c6b4f;--hi:#0c6b4f;--gold:#b5711a;--on:#15181c;--btn:#fff;
+ --grid:linear-gradient(#0000000b 2px,transparent 2px),linear-gradient(90deg,#0000000b 2px,transparent 2px);--glowo:.30;
+ --cover:radial-gradient(circle at 82% 10%,#f6c56f 0,transparent 44%),radial-gradient(circle at 0% 100%,#a8dcc3 0,transparent 44%),#f4eee2;--shadow:0 14px 36px #5a4a2a14}
+body[data-look=night]{--bg:#080d1b;--ink:#fff;--text:#e5e8f1;--soft:#c2c7d8;--muted:#8b93ab;--dim:#566078;--panel:#10172d;--panel2:#0c1225;--line:#202a46;--line2:#27314f;
+ --card:linear-gradient(160deg,#141c35,#0d1328);--capbg:#0c1225e8;--capdim:#5d6684;--fact:#080d1b;--brand:#22307a;--hi:#e6bb5e;--gold:#e6bb5e;--on:#0b0d0f;--btn:#0b0d0f;
+ --grid:radial-gradient(#ffffff2e 2px,transparent 2.6px);--gridsize:96px 96px;--glowo:.42;
+ --cover:radial-gradient(circle at 80% 6%,#2c3c9e 0,transparent 46%),radial-gradient(circle at 10% 100%,#6a4b1e99 0,transparent 40%),#080d1b}
+html,body{width:1080px;height:1920px;overflow:hidden;background:var(--bg)}
+body{font-family:NSB,sans-serif;font-weight:500;color:var(--text);position:relative}
 .abs{position:absolute}
 #bg{inset:0;position:absolute;overflow:hidden}
-#bg .glow{position:absolute;width:1400px;height:1400px;border-radius:50%;filter:blur(120px);opacity:.34}
-#grid{position:absolute;inset:-200px;background-image:linear-gradient(#ffffff0a 2px,transparent 2px),linear-gradient(90deg,#ffffff0a 2px,transparent 2px);background-size:120px 120px}
+#bg .glow{position:absolute;width:1400px;height:1400px;border-radius:50%;filter:blur(120px);opacity:var(--glowo)}
+#grid{position:absolute;inset:-200px;background-image:var(--grid);background-size:var(--gridsize)}
 .scene{position:absolute;inset:0;display:none}
 #wipe{position:absolute;left:0;top:215px;width:1080px;height:1545px;z-index:5;display:none}
 #frame{position:absolute;inset:0;z-index:10;display:none}
 #logo{position:absolute;left:60px;top:72px;height:62px}
-#slot{position:absolute;right:60px;top:70px;height:66px;padding:0 28px;border-radius:33px;background:#16181b;border:2px solid #272a2f;font-size:32px;line-height:62px;font-weight:700;color:#d4ae62;white-space:nowrap}
+#slot{position:absolute;right:60px;top:70px;height:66px;padding:0 28px;border-radius:33px;background:var(--panel);border:2px solid var(--line);font-size:32px;line-height:62px;font-weight:700;color:var(--gold);white-space:nowrap}
 #prog{position:absolute;left:60px;top:176px;width:960px;height:10px;display:flex;gap:12px}
-#prog i{flex:1;background:#272a2f;border-radius:5px;overflow:hidden;position:relative}
+#prog i{flex:1;background:var(--line);border-radius:5px;overflow:hidden;position:relative}
 #prog i b{position:absolute;inset:0;transform-origin:left;transform:scaleX(0);border-radius:5px}
-#ticker{position:absolute;left:0;top:1796px;width:1080px;height:76px;background:#101214;border-top:2px solid #272a2f;border-bottom:2px solid #272a2f;overflow:hidden}
-#ticker .lab{position:absolute;left:0;top:0;height:72px;padding:0 30px 0 60px;background:#0c6b4f;color:#fff;font-weight:700;font-size:30px;line-height:70px;z-index:2}
-#ticker .run{position:absolute;left:0;top:0;white-space:nowrap;font-size:30px;line-height:70px;color:#c9c5bd}
-#ticker .run span{color:#5ccaa0;margin:0 26px}
+#ticker{position:absolute;left:0;top:1796px;width:1080px;height:76px;background:var(--panel2);border-top:2px solid var(--line);border-bottom:2px solid var(--line);overflow:hidden}
+#ticker .lab{position:absolute;left:0;top:0;height:72px;padding:0 30px 0 60px;background:var(--brand);color:#fff;font-weight:700;font-size:30px;line-height:70px;z-index:2}
+#ticker .run{position:absolute;left:0;top:0;white-space:nowrap;font-size:30px;line-height:70px;color:var(--soft)}
+#ticker .run span{color:var(--hi);margin:0 26px}
 .meta{position:absolute;left:60px;top:240px;display:flex;align-items:center;gap:22px}
 .num{font-size:40px;font-weight:700;letter-spacing:2px}
-.num small{font-size:40px;color:#63666c;font-weight:500}
-.pill{height:60px;padding:0 30px;border-radius:30px;font-size:32px;font-weight:700;line-height:57px;color:#0b0d0f}
-.card{position:absolute;left:60px;top:336px;width:960px;height:640px;border-radius:44px;background:linear-gradient(160deg,#1b1e22,#121416);border:2px solid #2b2f35;overflow:hidden}
+.num small{font-size:40px;color:var(--dim);font-weight:500}
+.pill{height:60px;padding:0 30px;border-radius:30px;font-size:32px;font-weight:700;line-height:57px;color:var(--on)}
+.card{position:absolute;left:60px;top:336px;width:960px;height:640px;border-radius:44px;background:var(--card);border:2px solid var(--line2);overflow:hidden;box-shadow:var(--shadow)}
 .card .tint{position:absolute;inset:0;opacity:.16}
-.hl{position:absolute;left:60px;top:1016px;width:960px;font-weight:700;color:#fff}
+.hl{position:absolute;left:60px;top:1016px;width:960px;font-weight:700;color:var(--ink)}
 .hl div{overflow:hidden}
 .hl div span{display:block;white-space:nowrap}
-.src{position:absolute;left:60px;font-size:32px;color:#999da4;display:flex;align-items:center;gap:16px;white-space:nowrap}
-.src b{color:#ebe8e2;font-weight:700}
+.src{position:absolute;left:60px;font-size:32px;color:var(--muted);display:flex;align-items:center;gap:16px;white-space:nowrap}
+.src b{color:var(--text);font-weight:700}
 .src i{width:10px;height:10px;border-radius:50%;display:block}
-.capwrap{position:absolute;left:60px;top:1486px;width:960px;height:236px;border-radius:36px;background:#101214e6;border:2px solid #272a2f;padding:26px 36px}
-.ai{display:flex;align-items:center;gap:14px;font-size:26px;color:#999da4;font-weight:700;letter-spacing:1px}
+.capwrap{position:absolute;left:60px;top:1486px;width:960px;height:236px;border-radius:36px;background:var(--capbg);border:2px solid var(--line);padding:26px 36px;box-shadow:var(--shadow)}
+.ai{display:flex;align-items:center;gap:14px;font-size:26px;color:var(--muted);font-weight:700;letter-spacing:1px}
 .eq{display:flex;gap:5px;align-items:flex-end;height:30px}
 .eq u{display:block;width:7px;border-radius:3px;height:30px;transform-origin:bottom}
-.cap{margin-top:18px;font-size:54px;line-height:86px;height:86px;font-weight:700;color:#6f737a;white-space:nowrap;overflow:hidden}
+.cap{margin-top:18px;font-size:54px;line-height:86px;height:86px;font-weight:700;color:var(--capdim);white-space:nowrap;overflow:hidden}
 .cap span{padding:2px 12px;margin-left:-12px;border-radius:14px}
-.cap span.done{color:#fff}
-.cap span.now{color:#0b0d0f}
-.vlabel{position:absolute;left:56px;top:50px;font-size:40px;color:#c9c5bd}
+.cap span.done{color:var(--ink)}
+.cap span.now{color:var(--on)}
+.vlabel{position:absolute;left:56px;top:50px;font-size:40px;color:var(--soft)}
 .big{position:absolute;left:56px;top:150px;line-height:260px;font-weight:700;letter-spacing:-4px;white-space:nowrap}
-.unit{position:absolute;left:60px;top:410px;font-size:70px;font-weight:700;color:#fff}
+.unit{position:absolute;left:60px;top:410px;font-size:70px;font-weight:700;color:var(--ink)}
 .chips{position:absolute;left:56px;top:526px;display:flex;gap:18px}
 .chip{height:66px;padding:0 30px;border-radius:33px;border:2px solid;font-size:34px;line-height:60px;font-weight:700;white-space:nowrap}
 .ring{position:absolute;right:-230px;top:-230px}
 .q{position:absolute;left:50px;top:6px;font-size:230px;line-height:260px;font-weight:700;font-family:Georgia,'DejaVu Serif',serif}
-.qt{position:absolute;left:56px;top:176px;width:850px;font-size:58px;line-height:86px;font-weight:700;color:#fff}
+.qt{position:absolute;left:56px;top:176px;width:850px;font-size:58px;line-height:86px;font-weight:700;color:var(--ink)}
 .qa{position:absolute;left:56px;font-size:38px;font-weight:700}
-.mh{position:absolute;left:0;top:44px;width:960px;text-align:center;font-size:36px;color:#c9c5bd;font-weight:700}
+.mh{position:absolute;left:0;top:44px;width:960px;text-align:center;font-size:36px;color:var(--soft);font-weight:700}
 .team{position:absolute;top:122px;width:330px;text-align:center}
 .team .bd{width:170px;height:170px;border-radius:50%;margin:0 auto;display:flex;align-items:center;justify-content:center;font-size:52px;font-weight:700;color:#fff;border:6px solid #ffffff22;font-family:sans-serif;letter-spacing:2px}
-.team p{font-size:44px;font-weight:700;margin-top:14px;color:#fff;white-space:nowrap}
+.team p{font-size:44px;font-weight:700;margin-top:14px;color:var(--ink);white-space:nowrap}
 .vs{position:absolute;left:420px;top:168px;width:120px;height:80px;text-align:center;font-size:54px;font-weight:700;font-family:sans-serif}
 .facts{position:absolute;left:44px;top:418px;width:872px;display:flex;gap:16px}
-.fact{flex:1;border-radius:26px;background:#0b0d0f;border:2px solid #2b2f35;padding:20px 10px 22px;text-align:center}
-.fact s{display:block;text-decoration:none;font-size:28px;color:#999da4}
-.fact b{display:block;font-size:42px;color:#fff;margin-top:4px;white-space:nowrap}
-.ptitle{position:absolute;left:56px;top:50px;font-size:40px;color:#c9c5bd}
-.pt{position:absolute;left:56px;width:848px;display:flex;align-items:center;gap:28px;font-size:50px;line-height:68px;font-weight:700;color:#fff}
-.pt i{flex:none;width:74px;height:74px;border-radius:50%;font-style:normal;font-size:40px;line-height:70px;text-align:center;color:#0b0d0f}
+.fact{flex:1;border-radius:26px;background:var(--fact);border:2px solid var(--line2);padding:20px 10px 22px;text-align:center}
+.fact s{display:block;text-decoration:none;font-size:28px;color:var(--muted)}
+.fact b{display:block;font-size:42px;color:var(--ink);margin-top:4px;white-space:nowrap}
+.ptitle{position:absolute;left:56px;top:50px;font-size:40px;color:var(--soft)}
+.pt{position:absolute;left:56px;width:848px;display:flex;align-items:center;gap:28px;font-size:50px;line-height:68px;font-weight:700;color:var(--ink)}
+.pt i{flex:none;width:74px;height:74px;border-radius:50%;font-style:normal;font-size:40px;line-height:70px;text-align:center;color:var(--on)}
 .center{position:absolute;left:0;width:1080px;text-align:center}
-.rtitle{position:absolute;left:60px;top:250px;font-size:84px;font-weight:700;color:#fff}
-.rsub{position:absolute;left:60px;top:372px;font-size:36px;color:#999da4}
-.row{position:absolute;left:60px;width:960px;border-radius:34px;background:#16181b;border:2px solid #272a2f;overflow:hidden}
+.rtitle{position:absolute;left:60px;top:250px;font-size:84px;font-weight:700;color:var(--ink)}
+.rsub{position:absolute;left:60px;top:372px;font-size:36px;color:var(--muted)}
+.row{position:absolute;left:60px;width:960px;border-radius:34px;background:var(--panel);border:2px solid var(--line);overflow:hidden;box-shadow:var(--shadow)}
 .row .bar{position:absolute;left:0;top:0;width:14px;height:100%}
-.row .n{position:absolute;left:50px;width:100px;height:100px;border-radius:50%;font-size:52px;line-height:96px;text-align:center;font-weight:700;color:#0b0d0f}
+.row .n{position:absolute;left:50px;width:100px;height:100px;border-radius:50%;font-size:52px;line-height:96px;text-align:center;font-weight:700;color:var(--on)}
 .row .s{position:absolute;left:186px;font-size:30px;font-weight:700}
-.row .h{position:absolute;left:186px;width:740px;font-size:44px;line-height:62px;font-weight:700;color:#fff;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.row .h{position:absolute;left:186px;width:740px;font-weight:700;color:var(--ink)}
+.row .h div{white-space:nowrap}
+/* the night's list: an index, not cards */
+body[data-look=night] .row{background:transparent;border:0;border-bottom:2px solid var(--line);border-radius:0;overflow:visible}
+body[data-look=night] .row .bar{display:none}
+body[data-look=night] .row .n{left:0;background:transparent!important;border:4px solid;color:var(--ink)}
+body[data-look=night] .row .s,body[data-look=night] .row .h{left:140px}
+body[data-look=night] .row .h{width:800px}
+/* the night's story: the headline first, the graphic under it */
+body[data-look=night] .card{top:760px}
+/* the morning's list and story: softer corners */
+body[data-look=morning] .row{border-radius:26px}
+body[data-look=morning] .card{border-radius:36px}
 #measure{position:absolute;left:-9999px;top:0;white-space:nowrap;font-weight:700}
 /* the cover: the video's first frame, and its thumbnail */
-#cover{position:absolute;inset:0;z-index:3;background:radial-gradient(circle at 85% 8%,#0c6b4f 0,transparent 46%),radial-gradient(circle at 0% 100%,#0c6b4f88 0,transparent 42%),#0b0d0f}
+#cover{position:absolute;inset:0;z-index:3;background:var(--cover)}
 #cover .clogo{position:absolute;left:70px;top:112px;width:400px}
-#cover .cchip{position:absolute;right:70px;top:118px;height:70px;padding:0 30px;border-radius:35px;background:#16181b;border:2px solid #2b2f35;font-size:34px;line-height:66px;font-weight:700;color:#d4ae62;white-space:nowrap}
-#cover .ckick{position:absolute;left:70px;top:352px;font-size:46px;font-weight:700;color:#d4ae62;letter-spacing:1px}
-#cover .ctime{position:absolute;left:66px;top:410px;font-weight:700;color:#fff;white-space:nowrap;line-height:1.25}
-#cover .cdate{position:absolute;left:70px;font-size:44px;color:#c9c5bd}
-#cover .cbar{position:absolute;left:70px;width:130px;height:8px;border-radius:4px;background:#5ccaa0}
-#cover .cpill{position:absolute;left:70px;height:64px;padding:0 32px;border-radius:32px;font-size:34px;font-weight:700;line-height:61px;color:#0b0d0f}
-#cover .clead{position:absolute;left:70px;width:940px;font-weight:700;color:#fff}
+#cover .cchip{position:absolute;right:70px;top:118px;height:70px;padding:0 30px;border-radius:35px;background:var(--panel);border:2px solid var(--line2);font-size:34px;line-height:66px;font-weight:700;color:var(--gold);white-space:nowrap}
+#cover .ckick{position:absolute;left:70px;top:330px;font-size:46px;font-weight:700;color:var(--gold);letter-spacing:1px}
+#cover .ctime{position:absolute;left:66px;top:410px;font-weight:700;color:var(--ink);white-space:nowrap;line-height:1.25}
+#cover .cdate{position:absolute;left:70px;font-size:44px;color:var(--soft)}
+#cover .cbar{position:absolute;left:70px;width:130px;height:8px;border-radius:4px;background:var(--hi)}
+#cover .cpill{position:absolute;left:70px;height:64px;padding:0 32px;border-radius:32px;font-size:34px;font-weight:700;line-height:61px;color:var(--on)}
+#cover .clead{position:absolute;left:70px;width:940px;font-weight:700;color:var(--ink)}
 #cover .clead div{white-space:nowrap}
-#cover .cmore{position:absolute;left:70px;width:940px;display:flex;align-items:center;gap:26px;font-size:44px;line-height:64px;color:#e3e0d9}
-#cover .cmore i{flex:none;width:64px;height:64px;border-radius:50%;font-style:normal;font-weight:700;font-size:36px;line-height:62px;text-align:center;color:#0b0d0f}
-#cover .cmore span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-#cover .cplay{position:absolute;left:70px;top:1664px;display:flex;align-items:center;gap:30px;font-size:46px;font-weight:700;color:#fff}
+#cover .cmore{position:absolute;left:70px;width:940px;display:flex;align-items:flex-start;gap:26px;color:var(--text)}
+#cover .cmore i{flex:none;width:64px;height:64px;border-radius:50%;font-style:normal;font-weight:700;font-size:36px;line-height:62px;text-align:center;color:var(--on)}
+#cover .cmore span{display:block;width:850px}
+#cover .cmore span div{white-space:nowrap}
+#cover .cplay{position:absolute;left:70px;top:1664px;display:flex;align-items:center;gap:30px;font-size:46px;font-weight:700;color:var(--ink)}
 #cover .cplay svg{flex:none}
-#cover .csite{position:absolute;right:70px;top:1694px;font-size:40px;font-weight:700;color:#5ccaa0;font-family:sans-serif}
+#cover .csite{position:absolute;right:70px;top:1694px;font-size:40px;font-weight:700;color:var(--hi);font-family:sans-serif}
+/* the night's cover: the time in gold */
+body[data-look=night] #cover .ctime{color:var(--gold)}
 </style>
 </head>
 <body>
@@ -105,7 +135,7 @@ body{font-family:NSB,sans-serif;font-weight:500;color:#ebe8e2;position:relative}
 <div id="scenes"></div>
 <div id="wipe"></div>
 <div id="frame">
-  <img id="logo" src="__BRAND__/bartaboard-header-dark.svg">
+  <img id="logo">
   <div id="slot"></div>
   <div id="prog"></div>
   <div id="ticker"><div class="lab">শিরোনাম</div><div class="run" id="run"></div></div>
@@ -114,6 +144,16 @@ body{font-family:NSB,sans-serif;font-weight:500;color:#ebe8e2;position:relative}
 <script>
 const SPEC=/*SPEC*/null;
 const STORIES=SPEC.stories;
+// The look: one per time of day (bulletin.ts lookAt). Colours are the CSS variables of body[data-look]; here, what the
+// looks draw and move differently: the logo for a light or dark ground, the opener, the story's layout, the transition.
+const LOOK=['morning','afternoon','night'].includes(SPEC.look)?SPEC.look:'afternoon';
+document.body.dataset.look=LOOK;
+const LOGO=`__BRAND__/bartaboard-header-${LOOK==='morning'?'light':'dark'}.svg`;
+const V=n=>getComputedStyle(document.body).getPropertyValue('--'+n).trim();
+// A section colour as text: on the morning's light paper, deepened so it reads.
+const tc=c=>LOOK==='morning'?`color-mix(in srgb, ${c} 55%, #15181c)`:c;
+// Where the story's headline starts: under the graphic, or (the night's) above it.
+const HL_TOP=LOOK==='night'?336:1016;
 const T_OPEN=3.2,T_RUN=5.2,T_CLOSE=3.6;
 const SCENES=[{k:'open',d:T_OPEN},{k:'run',d:T_RUN},...STORIES.map((s,i)=>({k:'story',i,d:s.dur})),{k:'close',d:T_CLOSE}];
 let acc=0;SCENES.forEach(s=>{s.s=acc;acc+=s.d;s.e=acc});
@@ -134,29 +174,35 @@ function width(text,px){const m=$('#measure');m.style.fontSize=px+'px';m.textCon
 // A caption line's width at full size: its words, the spaces between, and each word's highlight padding.
 const CAP_PX=54,CAP_MAX=872;
 function capWidth(ws){return width(ws.join(' '),CAP_PX)+ws.length*14}
+// A text broken into lines no wider than `max` at `px` (a word longer than the line keeps a line of its own).
+function lineBreak(text,px,max){const lines=[];let cur='';for(const w of text.split(/\s+/)){const t=cur?cur+' '+w:w;if(width(t,px)<=max||!cur)cur=t;else{lines.push(cur);cur=w}}if(cur)lines.push(cur);return lines}
 // Breaks a headline into at most three lines that fit the column, shrinking the type when it has to.
 function wrap(text){
  for(const px of [66,60,54,48]){
   const words=text.split(/\s+/),lines=[];let cur='';
   for(const w of words){const t=cur?cur+' '+w:w;if(width(t,px)<=960||!cur)cur=t;else{lines.push(cur);cur=w}}
   if(cur)lines.push(cur);
-  if(lines.length<=3||px===48)return {px,lines:lines.slice(0,3)};
+  if(lines.length<=3)return {px,lines};
  }
+ // Longer still: four lines, smaller; never a word left out.
+ for(const px of [44,40,36,32]){const lines=lineBreak(text,px,960);if(lines.length<=4||px===32)return {px,lines}}
 }
+// The largest size (from `hi` down to `lo`) at which the text fits `max` on one line.
+function fitPx(text,max,hi,lo){let px=hi;while(px>lo&&width(text,px)>max)px-=2;return px}
 function visual(v,col){
  const tint=(at)=>`<div class="tint" style="background:radial-gradient(circle at ${at},${col},transparent 62%)"></div>`;
  if(v.type==='number'){
   const txt=typeof v.value==='number'?bn(Math.round(v.value).toLocaleString('en-IN')):String(v.value);
   const size=txt.length<=5?190:txt.length<=7?160:txt.length<=9?128:100;
-  return tint('85% 10%')+`<svg class="ring" width="620" height="620"><circle cx="310" cy="310" r="250" fill="none" stroke="#ffffff10" stroke-width="26"/><circle class="arc" cx="310" cy="310" r="250" fill="none" stroke="${col}" stroke-width="26" stroke-linecap="round" stroke-dasharray="1571" stroke-dashoffset="1571" transform="rotate(100 310 310)"/><circle class="arc2" cx="310" cy="310" r="196" fill="none" stroke="${col}" stroke-opacity=".35" stroke-width="10" stroke-dasharray="14 22"/></svg>
-  <div class="vlabel">${esc(v.label)}</div><div class="big" style="color:${col};font-size:${size}px"></div><div class="unit">${esc(v.unit)}</div>
-  <div class="chips">${(v.chips||[]).slice(0,2).map(c=>`<div class="chip" style="border-color:${col};color:${col}">${esc(c)}</div>`).join('')}</div>`}
- if(v.type==='quote')return tint('10% 0%')+`<div class="q" style="color:${col}">“</div><div class="qt">${esc(v.text)}</div><div class="qa" style="color:${col}">— ${esc(v.by)}</div>
-  <div class="chips">${(v.chips||[]).slice(0,2).map(c=>`<div class="chip" style="border-color:${col};color:${col}">${esc(c)}</div>`).join('')}</div>`;
+  return tint('85% 10%')+`<svg class="ring" width="620" height="620"><circle cx="310" cy="310" r="250" fill="none" style="stroke:${LOOK==='morning'?'#0000000d':'#ffffff10'}" stroke-width="26"/><circle class="arc" cx="310" cy="310" r="250" fill="none" stroke="${col}" stroke-width="26" stroke-linecap="round" stroke-dasharray="1571" stroke-dashoffset="1571" transform="rotate(100 310 310)"/><circle class="arc2" cx="310" cy="310" r="196" fill="none" stroke="${col}" stroke-opacity=".35" stroke-width="10" stroke-dasharray="14 22"/></svg>
+  <div class="vlabel">${esc(v.label)}</div><div class="big" style="color:${tc(col)};font-size:${size}px"></div><div class="unit">${esc(v.unit)}</div>
+  <div class="chips">${(v.chips||[]).slice(0,2).map(c=>`<div class="chip" style="border-color:${tc(col)};color:${tc(col)}">${esc(c)}</div>`).join('')}</div>`}
+ if(v.type==='quote')return tint('10% 0%')+`<div class="q" style="color:${tc(col)}">“</div><div class="qt">${esc(v.text)}</div><div class="qa" style="color:${tc(col)}">— ${esc(v.by)}</div>
+  <div class="chips">${(v.chips||[]).slice(0,2).map(c=>`<div class="chip" style="border-color:${tc(col)};color:${tc(col)}">${esc(c)}</div>`).join('')}</div>`;
  if(v.type==='versus')return tint('50% 0%')+`<div class="mh">${esc(v.title)}</div>
-  <div class="team ta" style="left:60px"><div class="bd" style="background:${esc(v.a.color||'#0c6b4f')}">${esc(v.a.code)}</div><p>${esc(v.a.name)}</p></div>
-  <div class="vs" style="color:${col}">VS</div>
-  <div class="team tb" style="left:570px"><div class="bd" style="background:${esc(v.b.color||'#3a4250')}">${esc(v.b.code)}</div><p>${esc(v.b.name)}</p></div>
+  <div class="team ta" style="left:60px"><div class="bd" style="background:${esc(v.a.color||'#0c6b4f')}">${esc(v.a.code)}</div><p style="font-size:${fitPx(v.a.name,330,44,24)}px">${esc(v.a.name)}</p></div>
+  <div class="vs" style="color:${tc(col)}">VS</div>
+  <div class="team tb" style="left:570px"><div class="bd" style="background:${esc(v.b.color||'#3a4250')}">${esc(v.b.code)}</div><p style="font-size:${fitPx(v.b.name,330,44,24)}px">${esc(v.b.name)}</p></div>
   <div class="facts">${(v.facts||[]).slice(0,3).map(f=>`<div class="fact"><s>${esc(f.k)}</s><b>${esc(f.v)}</b></div>`).join('')}</div>`;
  // points: two or three short facts (also what a story falls back to)
  const items=(v.items||[]).slice(0,3);const top=items.length>=3?150:190,step=items.length>=3?150:180;
@@ -180,7 +226,7 @@ function drawVisual(o,t){
   rise($('.mh',c),eo(p(t,.7,.5)),-30);
   const a=eo(p(t,.9,.6)),b=eo(p(t,1.05,.6));st($('.ta',c),a,`translateX(${(1-a)*-200}px)`);st($('.tb',c),b,`translateX(${(1-b)*200}px)`);
   const vq=p(t,1.5,.45);st($('.vs',c),cl(vq*2),`scale(${vq?back(vq)*(1+.06*Math.sin(t*5)):0})`);
-  c.querySelectorAll('.fact').forEach((f,i)=>{const q=p(t,2.4+i*.9,.5);st(f,cl(q*2),`translateY(${(1-eo(q))*50}px) scale(${.85+.15*back(q)})`);f.style.borderColor=q>0&&p(t,2.4+i*.9,1.2)<1?col:'#2b2f35'});
+  c.querySelectorAll('.fact').forEach((f,i)=>{const q=p(t,2.4+i*.9,.5);st(f,cl(q*2),`translateY(${(1-eo(q))*50}px) scale(${.85+.15*back(q)})`);f.style.borderColor=q>0&&p(t,2.4+i*.9,1.2)<1?col:V('line2')});
  }else{
   rise($('.ptitle',c),eo(p(t,.8,.5)),30);
   c.querySelectorAll('.pt').forEach((r,i)=>{const q=eo(p(t,1.1+i*.7,.6));st(r,q,`translateX(${(1-q)*120}px)`);const n=p(t,1.2+i*.7,.45);$('i',r).style.transform=`scale(${n?back(n):0})`});
@@ -197,44 +243,76 @@ function buildCover(){
  let tpx=168;while(tpx>96&&width(SPEC.slotLabel,tpx)>940)tpx-=8;
  const dateTop=410+Math.round(tpx*1.25)+14,barTop=dateTop+96,pillTop=barTop+52,leadTop=pillTop+96;
  let fit={px:56,lines:[lead.headline]};
- for(const px of [86,76,66,58]){
+ for(const px of [86,76,66,58,52,46]){
   const words=lead.headline.split(/\s+/),lines=[];let cur='';
   for(const w of words){const t=cur?cur+' '+w:w;if(width(t,px)<=940||!cur)cur=t;else{lines.push(cur);cur=w}}
   if(cur)lines.push(cur);fit={px,lines};
-  if(lines.length<=(px>=76?3:4))break;
+  if(lines.length<=(px>=76?3:px>=52?4:5))break;
  }
- fit.lines=fit.lines.slice(0,4);
  const lh=Math.round(fit.px*1.34),moreTop=leadTop+fit.lines.length*lh+56;
- const room=Math.max(0,Math.min(rest.length,Math.floor((1620-moreTop)/92)));
+ // The next headlines: each on one line, smaller if it must, or two; as many as fit above the play line, whole.
+ let more='',top=moreTop;
+ for(const [i,s] of rest.entries()){
+  const text=s.short||s.headline;let px=44,lines=[text];
+  for(const size of [44,40,36]){px=size;if(width(text,size)<=850)break}
+  if(width(text,px)>850){px=40;lines=[];let cur='';for(const w of text.split(/\s+/)){const t=cur?cur+' '+w:w;if(width(t,px)<=850||!cur)cur=t;else{lines.push(cur);cur=w}}lines.push(cur)}
+  const lh=Math.round(px*1.45),h=Math.max(64,lines.length*lh);
+  if(lines.length>2||top+h>1620)break;
+  more+=`<div class="cmore" style="top:${top}px"><i style="background:${s.color};margin-top:${Math.max(0,(lh-64)/2)}px">${bn(i+2)}</i><span style="font-size:${px}px;line-height:${lh}px">${lines.map(l=>`<div>${esc(l)}</div>`).join('')}</span></div>`;
+  top+=h+28;
+ }
  $('#cover').innerHTML=`
-  <img class="clogo" src="__BRAND__/bartaboard-header-dark.svg">
+  <img class="clogo" src="${LOGO}">
   <div class="cchip">${esc(SPEC.dateLine.split(',').pop().trim())}</div>
   <div class="ckick">বার্তাবোর্ড বুলেটিন</div>
   <div class="ctime" style="font-size:${tpx}px">${esc(SPEC.slotLabel)}</div>
   <div class="cdate" style="top:${dateTop}px">${esc(SPEC.dateLine)}</div>
   <div class="cbar" style="top:${barTop}px"></div>
   <div class="cpill" style="top:${pillTop}px;background:${lead.color}">${esc(sectionOf(lead))}</div>
-  <div class="clead" style="top:${leadTop}px;font-size:${fit.px}px;line-height:${lh}px">${fit.lines.map(l=>`<div>${esc(l)}</div>`).join('')}</div>
-  ${rest.slice(0,room).map((s,i)=>`<div class="cmore" style="top:${moreTop+i*92}px"><i style="background:${s.color}">${bn(i+2)}</i><span>${esc(s.short||s.headline)}</span></div>`).join('')}
-  <div class="cplay"><svg width="112" height="112" viewBox="0 0 112 112"><circle cx="56" cy="56" r="56" fill="#5ccaa0"/><path d="M46 34v44l36-22z" fill="#0b0d0f"/></svg>${bn(STORIES.length)}টি খবর · এক মিনিটে</div>
+  <div class="clead" data-text="${esc(lead.headline)}" style="top:${leadTop}px;font-size:${fit.px}px;line-height:${lh}px">${fit.lines.map(l=>`<div>${esc(l)}</div>`).join('')}</div>
+  ${more}
+  <div class="cplay"><svg width="112" height="112" viewBox="0 0 112 112"><circle cx="56" cy="56" r="56" style="fill:var(--hi)"/><path d="M46 34v44l36-22z" style="fill:var(--bg)"/></svg>${bn(STORIES.length)}টি খবর · এক মিনিটে</div>
   <div class="csite">bartaboard.com</div>`;
 }
+// The opener's art: rings spreading (the afternoon), a sun rising over a horizon (the morning), rings of gold among
+// stars (the night).
+function openerArt(){
+ if(LOOK==='morning')return `<svg class="abs" style="left:0;top:0" width="1080" height="1920"><defs><radialGradient id="sun"><stop offset="0" stop-color="#f7c66a"/><stop offset=".62" stop-color="#f5b85a" stop-opacity=".55"/><stop offset="1" stop-color="#f5b85a" stop-opacity="0"/></radialGradient></defs>
+  <circle id="o_sun" cx="540" cy="720" r="330" fill="url(#sun)"/><rect id="o_hz" x="90" y="896" width="900" height="4" rx="2" style="fill:var(--line2)"/></svg>`;
+ const stars=LOOK==='night'?Array.from({length:46},(_,i)=>{const x=(i*263)%1040+20,y=(i*421)%1860+30,r=1.6+(i%4)*.7;return `<circle class="o_star" cx="${x}" cy="${y}" r="${r}" fill="#fff"/>`}).join(''):'';
+ const [c1,c2,dash]=LOOK==='night'?['var(--gold)','#8c9cff','stroke-dasharray:6 14']:['var(--hi)','var(--gold)',''];
+ return `<svg class="abs" style="left:0;top:0" width="1080" height="1920">${stars}<circle id="o_r1" cx="540" cy="700" r="300" fill="none" style="stroke:${c1};${dash}" stroke-width="4"/><circle id="o_r2" cx="540" cy="700" r="300" fill="none" style="stroke:${c2}" stroke-width="3"/></svg>`;
+}
+// The cover between scenes: across (the afternoon), up from the bottom (the morning), a circle opening (the night).
+// k: how much is covered; leaving: the scene going out (it grows), else the one coming in (it lifts away).
+function wipeAt(k,color,leaving){
+ const w=$('#wipe');w.style.display='block';w.style.background=color;w.style.transform='none';w.style.clipPath='none';
+ if(LOOK==='night')w.style.clipPath=`circle(${k*88}% at 50% ${leaving?'62%':'38%'})`;
+ else if(LOOK==='morning'){w.style.transformOrigin=leaving?'center bottom':'center top';w.style.transform=`scaleY(${k})`}
+ else{w.style.transformOrigin=leaving?'left center':'right center';w.style.transform=`scaleX(${k})`}
+}
 function build(){
+ $('#logo').src=LOGO;
  $('#slot').textContent=SPEC.slotChip;
  open=mk(`
-  <svg class="abs" style="left:0;top:0" width="1080" height="1920"><circle id="o_r1" cx="540" cy="700" r="300" fill="none" stroke="#5ccaa0" stroke-width="4"/><circle id="o_r2" cx="540" cy="700" r="300" fill="none" stroke="#d4ae62" stroke-width="3"/></svg>
+  ${openerArt()}
   <img id="o_mark" class="abs" src="__BRAND__/bartaboard-mark.svg" style="left:390px;top:570px;width:300px">
-  <img id="o_logo" class="abs" src="__BRAND__/bartaboard-header-dark.svg" style="left:240px;top:930px;width:600px">
-  <div id="o_title" class="center" style="top:1070px;font-size:170px;line-height:230px;font-weight:700;color:#fff">বুলেটিন</div>
-  <div id="o_line" class="abs" style="left:340px;top:1318px;width:400px;height:6px;background:#5ccaa0;border-radius:3px"></div>
-  <div id="o_slot" class="center" style="top:1356px;font-size:60px;font-weight:700;color:#d4ae62">${esc(SPEC.slotLabel)}</div>
-  <div id="o_date" class="center" style="top:1452px;font-size:40px;color:#c9c5bd">${esc(SPEC.dateLine)}</div>
-  <div id="o_tag" class="center" style="top:1700px;font-size:34px;color:#999da4">${esc(SPEC.tagline||'')}</div>
+  <img id="o_logo" class="abs" src="${LOGO}" style="left:240px;top:930px;width:600px">
+  <div id="o_title" class="center" style="top:1070px;font-size:170px;line-height:230px;font-weight:700;color:var(--ink)">বুলেটিন</div>
+  <div id="o_line" class="abs" style="left:340px;top:1318px;width:400px;height:6px;background:var(--hi);border-radius:3px"></div>
+  <div id="o_slot" class="center" style="top:1356px;font-size:60px;font-weight:700;color:var(--gold)">${esc(SPEC.slotLabel)}</div>
+  <div id="o_date" class="center" style="top:1452px;font-size:40px;color:var(--soft)">${esc(SPEC.dateLine)}</div>
+  <div id="o_tag" class="center" style="top:1700px;font-size:34px;color:var(--muted)">${esc(SPEC.tagline||'')}</div>
   <div id="cover"></div>`);
  buildCover();
- const n=STORIES.length,step=Math.min(246,1290/n),rh=Math.min(216,step-26);
+ const n=STORIES.length,step=Math.min(246,1290/n),rh=Math.min(216,step-26),hw=LOOK==='night'?800:740;
+ // Each line of the list: as large as fits the row, in up to three lines, never cut.
+ const rowText=s=>{const text=s.short||s.headline;
+  for(const px of [44,40,36,32,28]){const lh=Math.round(px*1.4),lines=lineBreak(text,px,hw);if(lines.length<=3&&36+lines.length*lh<=rh-16)return {px,lh,lines}}
+  const px=26,lh=36;return {px,lh,lines:lineBreak(text,px,hw)}};
  run=mk(`<div class="rtitle">এই বুলেটিনে</div><div class="rsub">${bn(n)}টি খবর · এক মিনিটে</div>`+
-  STORIES.map((s,i)=>`<div class="row" style="top:${470+i*step}px;height:${rh}px"><div class="bar" style="background:${s.color}"></div><div class="n" style="background:${s.color};top:${(rh-100)/2}px">${bn(i+1)}</div><div class="s" style="color:${s.color};top:${rh/2-78}px">${esc(sectionOf(s))}</div><div class="h" style="top:${rh/2-32}px">${esc(s.short||s.headline)}</div></div>`).join(''));
+  STORIES.map((s,i)=>{const r=rowText(s),top=Math.round((rh-(36+r.lines.length*r.lh))/2);
+   return `<div class="row" style="top:${470+i*step}px;height:${rh}px"><div class="bar" style="background:${s.color}"></div><div class="n" style="background:${s.color};border-color:${s.color};top:${(rh-100)/2}px">${bn(i+1)}</div><div class="s" style="color:${tc(s.color)};top:${top}px;line-height:36px">${esc(sectionOf(s))}</div><div class="h" data-text="${esc(s.short||s.headline)}" style="top:${top+36}px;font-size:${r.px}px;line-height:${r.lh}px">${r.lines.map(l=>`<div>${esc(l)}</div>`).join('')}</div></div>`}).join(''));
  storyEls=STORIES.map((s,i)=>{
   // Captions: up to four words at a time, and never more than fit on the line. The line's size is settled here,
   // once per group of words, so it cannot change from frame to frame while the group is on screen.
@@ -245,22 +323,31 @@ function build(){
    if(b.length<4&&capWidth([...b,...l])<=CAP_MAX){chunks.pop();b.push(...l)}}
   const sizes=chunks.map(c=>{const w=capWidth(c);return w>CAP_MAX?Math.floor(CAP_PX*CAP_MAX/w):CAP_PX});
   const w=wrap(s.headline),lh=Math.round(w.px*1.4);
-  const el=mk(`<div class="meta"><div class="num" style="color:${s.color}">${bn(String(i+1).padStart(2,'0'))}<small> / ${bn(String(n).padStart(2,'0'))}</small></div><div class="pill" style="background:${s.color}">${esc(sectionOf(s))}</div></div>
+  const el=mk(`<div class="meta"><div class="num" style="color:${tc(s.color)}">${bn(String(i+1).padStart(2,'0'))}<small> / ${bn(String(n).padStart(2,'0'))}</small></div><div class="pill" style="background:${s.color}">${esc(sectionOf(s))}</div></div>
    <div class="card">${visual(s.visual,s.color)}</div>
-   <div class="hl" style="font-size:${w.px}px;line-height:${lh}px">${w.lines.map(l=>`<div style="height:${lh}px"><span>${esc(l)}</span></div>`).join('')}</div>
-   <div class="src" style="top:${1016+w.lines.length*lh+26}px"><i style="background:${s.color}"></i>সূত্র: <b>${esc(s.source)}</b>${s.more>0?` · আরও ${bn(s.more)}টি সংবাদমাধ্যমে`:''}</div>
+   <div class="hl" data-text="${esc(s.headline)}" style="top:${HL_TOP}px;font-size:${w.px}px;line-height:${lh}px">${w.lines.map(l=>`<div style="height:${lh}px"><span>${esc(l)}</span></div>`).join('')}</div>
+   ${srcLine(s,HL_TOP+w.lines.length*lh+26)}
    <div class="capwrap"><div class="ai"><div class="eq">${('<u style="background:'+s.color+'"></u>').repeat(5)}</div>AI কণ্ঠ</div><div class="cap"></div></div>`);
   return {el,s,words,chunks,sizes};
  });
  close=mk(`
   <img id="c_mark" class="abs" src="__BRAND__/bartaboard-mark.svg" style="left:420px;top:470px;width:240px">
-  <div id="c_a" class="center" style="top:790px;font-size:64px;font-weight:700;color:#fff">বিস্তারিত পড়ুন</div>
-  <div id="c_b" class="center" style="top:900px;font-size:104px;line-height:140px;font-weight:700;color:#5ccaa0;font-family:sans-serif;letter-spacing:-1px">bartaboard.com</div>
-  <div id="c_c" class="center" style="top:1090px"><span style="display:inline-block;height:96px;padding:0 54px;border-radius:48px;background:#d4ae62;color:#0b0d0f;font-size:44px;line-height:90px;font-weight:700">ফলো করুন</span></div>
-  <div id="c_d" class="center" style="top:1250px;font-size:40px;color:#c9c5bd">${esc(SPEC.nextLine||'')}</div>
-  <div id="c_e" class="center" style="top:1700px;font-size:30px;color:#63666c">কণ্ঠ ও গ্রাফিক্স AI দিয়ে তৈরি · তথ্য সংবাদমাধ্যম থেকে</div>`);
+  <div id="c_a" class="center" style="top:790px;font-size:64px;font-weight:700;color:var(--ink)">বিস্তারিত পড়ুন</div>
+  <div id="c_b" class="center" style="top:900px;font-size:104px;line-height:140px;font-weight:700;color:var(--hi);font-family:sans-serif;letter-spacing:-1px">bartaboard.com</div>
+  <div id="c_c" class="center" style="top:1090px"><span style="display:inline-block;height:96px;padding:0 54px;border-radius:48px;background:var(--gold);color:var(--btn);font-size:44px;line-height:90px;font-weight:700">ফলো করুন</span></div>
+  <div id="c_d" class="center" style="top:1250px;font-size:40px;color:var(--soft)">${esc(SPEC.nextLine||'')}</div>
+  <div id="c_e" class="center" style="top:1700px;font-size:30px;color:var(--dim)">কণ্ঠ ও গ্রাফিক্স AI দিয়ে তৈরি · তথ্য সংবাদমাধ্যম থেকে</div>`);
  $('#prog').innerHTML=STORIES.map(s=>`<i><b style="background:${s.color}"></b></i>`).join('');
  $('#run').innerHTML=(STORIES.map(s=>esc(s.short||s.headline)).join('<span>◆</span>')+'<span>◆</span>').repeat(4);
+}
+// The source line: the outlet and how many more carry it, smaller if it must; without the "more" when still too
+// long; never past the edge.
+function srcLine(s,top){
+ const more=s.more>0?` · আরও ${bn(s.more)}টি সংবাদমাধ্যমে`:'';
+ const fit=(m,px)=>width('সূত্র: '+s.source+m,px)+26<=960;
+ let px=32,m=more;
+ for(const opt of [[more,32],[more,29],[more,26],['',32],['',28],['',24],['',20]]){[m,px]=opt;if(fit(m,px))break}
+ return `<div class="src" style="top:${top}px;font-size:${px}px"><i style="background:${s.color}"></i>সূত্র: <b>${esc(s.source)}</b>${m}</div>`;
 }
 function setCap(o,t){
  const cap=$('.cap',o.el),W=o.s.wt;let wi=W.findIndex(r=>t<r[1]);if(wi<0)wi=o.words.length;
@@ -270,12 +357,14 @@ function setCap(o,t){
  cap.style.fontSize=o.sizes[ci]+'px';
 }
 window.render=function(T){
- $('#grid').style.transform=`translate(${-(T*14)%120}px,${-(T*9)%120}px)`;
+ const gs=LOOK==='night'?96:120,gv=LOOK==='night'?.4:1;
+ $('#grid').style.transform=`translate(${-(T*14*gv)%gs}px,${-(T*9*gv)%gs}px)`;
  const g1=$('#g1'),g2=$('#g2');
  const sc=SCENES.find(s=>T<s.e)||SCENES[SCENES.length-1];const t=T-sc.s;
- const col=sc.k==='story'?STORIES[sc.i].color:'#0c6b4f';
+ const GLOW={morning:['#f6c56f','#a8dcc3'],afternoon:['#0c6b4f','#0c6b4f'],night:['#2c3c9e','#3b2a7a']}[LOOK];
+ const col=sc.k==='story'?STORIES[sc.i].color:GLOW[0];
  g1.style.background=col;g1.style.left=(-500+Math.sin(T*.4)*120)+'px';g1.style.top=(-600+Math.cos(T*.3)*100)+'px';
- g2.style.background='#0c6b4f';g2.style.left=(300+Math.cos(T*.35)*140)+'px';g2.style.top=(1100+Math.sin(T*.45)*120)+'px';
+ g2.style.background=GLOW[1];g2.style.left=(300+Math.cos(T*.35)*140)+'px';g2.style.top=(1100+Math.sin(T*.45)*120)+'px';
  root.querySelectorAll('.scene').forEach(e=>e.style.display='none');
  const frame=$('#frame'),wipe=$('#wipe');const inStory=sc.k==='story';
  frame.style.display=(inStory||sc.k==='run')?'block':'none';
@@ -285,8 +374,8 @@ window.render=function(T){
  wipe.style.display='none';
  if(inStory||sc.k==='run'){
   const wi=1-eio(p(t,0,.5)),wo=eio(p(t,sc.d-.4,.4));
-  if(sc.k!=='run'&&wi>0){wipe.style.display='block';wipe.style.background=col;wipe.style.transformOrigin='right center';wipe.style.transform=`scaleX(${wi})`}
-  if(wo>0){const nx=SCENES[SCENES.indexOf(sc)+1];const nc=nx&&nx.k==='story'?STORIES[nx.i].color:'#0b0d0f';wipe.style.display='block';wipe.style.background=nc;wipe.style.transformOrigin='left center';wipe.style.transform=`scaleX(${wo})`;
+  if(sc.k!=='run'&&wi>0)wipeAt(wi,col,false);
+  if(wo>0){const nx=SCENES[SCENES.indexOf(sc)+1];const nc=nx&&nx.k==='story'?STORIES[nx.i].color:V('bg');wipeAt(wo,nc,true);
    if(nx&&nx.k==='close')frame.style.opacity=1-wo}
  }
  if(sc.k==='open'){
@@ -295,9 +384,15 @@ window.render=function(T){
   cover.style.display=cv<1?'block':'none';cover.style.opacity=1-cv;cover.style.transform=`scale(${1+cv*.06})`;
   const o=.4; // the opener's own entrance, after the cover
   const m=p(t,.15+o,.6);st($('#o_mark'),cl(m*2),`scale(${m?back(m):0})`);
-  const r1=eo(p(t,.3+o,1.1)),r2=eo(p(t,.5+o,1.2));
-  $('#o_r1').setAttribute('r',170+r1*420);$('#o_r1').setAttribute('opacity',(1-r1)*.9);
-  $('#o_r2').setAttribute('r',170+r2*620);$('#o_r2').setAttribute('opacity',(1-r2)*.7);
+  if(LOOK==='morning'){
+   const sq=eo(p(t,.2+o,1.4));$('#o_sun').setAttribute('cy',960-sq*240);$('#o_sun').setAttribute('opacity',sq);
+   const hz=eio(p(t,.1+o,.7));$('#o_hz').setAttribute('transform',`translate(${540*(1-hz)} 0) scale(${hz} 1)`);
+  }else{
+   const r1=eo(p(t,.3+o,1.1)),r2=eo(p(t,.5+o,1.2));
+   $('#o_r1').setAttribute('r',170+r1*420);$('#o_r1').setAttribute('opacity',(1-r1)*.9);
+   $('#o_r2').setAttribute('r',170+r2*620);$('#o_r2').setAttribute('opacity',(1-r2)*.7);
+   open.querySelectorAll('.o_star').forEach((e,i)=>e.setAttribute('opacity',cl(p(t,.2+o+(i%9)*.08,.5))*(.35+.65*Math.abs(Math.sin(t*1.6+i)))));
+  }
   rise($('#o_logo'),eo(p(t,.6+o,.5)),40);
   const tt=eo(p(t,.85+o,.55));st($('#o_title'),tt,`translateY(${(1-tt)*80}px) scale(${.9+.1*tt})`);
   st($('#o_line'),1,`scaleX(${eio(p(t,1.1+o,.5))})`);
@@ -309,7 +404,7 @@ window.render=function(T){
   rise($('.rtitle',run),eo(p(t,.1,.5)),50);rise($('.rsub',run),eo(p(t,.3,.5)),30);
   run.querySelectorAll('.row').forEach((r,i)=>{const q=eo(p(t,.6+i*.38,.55));st(r,q,`translateX(${(1-q)*220}px)`);
    const n=p(t,.8+i*.38,.45);$('.n',r).style.transform=`scale(${n?back(n):0})`;
-   const hl=p(t,2.9+i*.36,.36);r.style.borderColor=(hl>0&&hl<1)?STORIES[i].color:'#272a2f'});
+   const hl=p(t,2.9+i*.36,.36);if(LOOK==='night')r.style.borderBottomColor=(hl>0&&hl<1)?STORIES[i].color:V('line');else r.style.borderColor=(hl>0&&hl<1)?STORIES[i].color:V('line')});
  }
  if(inStory){
   const o=storyEls[sc.i];o.el.style.display='block';
@@ -330,6 +425,68 @@ window.render=function(T){
   const c=p(t,1.0,.5);st($('#c_c'),cl(c*2),`scale(${c?back(c)*(1+.03*Math.sin(t*6)):0})`);
   rise($('#c_d'),eo(p(t,1.3,.5)),30);rise($('#c_e'),eo(p(t,1.6,.5)),20);
  }
+};
+// ---------- the layout check (render-bulletin.mjs --check, and before every render) ----------
+// What is wrong with the frame drawn last: text past the picture's edge or out of the box that clips it, a line cut
+// short, and blocks that overlap. Draw a frame once its scene has settled (its entrances done) before asking.
+window.layoutProblems=function(where){
+ const out=[];
+ const R=e=>e.getBoundingClientRect();
+ const shown=e=>{for(let x=e;x&&x!==document.body;x=x.parentElement){const c=getComputedStyle(x);if(c.display==='none'||c.visibility==='hidden'||Number(c.opacity)<.05)return false}return true};
+ const name=e=>(e.id?'#'+e.id:'')+(e.className&&typeof e.className==='string'?'.'+e.className.split(' ')[0]:'')||e.tagName.toLowerCase();
+ const say=(e,why)=>out.push(`${where}: ${name(e)} «${(e.textContent||'').trim().slice(0,40)}» ${why}`);
+ const roots=[...document.querySelectorAll('#scenes > .scene, #frame')].filter(shown);
+ for(const root of roots){
+  for(const e of root.querySelectorAll('*')){
+   if(!shown(e)||e.closest('#ticker')||e.closest('#measure'))continue;
+   const own=[...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim());
+   if(!own)continue;
+   const r=document.createRange();r.selectNodeContents(e);const t=r.getBoundingClientRect();
+   if(!t.width)continue;
+   if(t.left<-1||t.right>1081||t.top<-1||t.bottom>1921)say(e,`runs off the picture (${Math.round(t.left)},${Math.round(t.top)}–${Math.round(t.right)},${Math.round(t.bottom)})`);
+   // Clipped by a box: the nearest one that hides what overflows, the cover or the card included.
+   for(let x=e.parentElement;x&&x!==root;x=x.parentElement){
+    const c=getComputedStyle(x);
+    if(c.overflow==='visible'&&c.overflowX==='visible')continue;
+    if(c.textOverflow==='ellipsis'||c.webkitLineClamp!=='none')break;
+    const b=R(x);
+    if(t.left<b.left-1||t.right>b.right+1||t.top<b.top-2||t.bottom>b.bottom+2)say(e,`is cut by its box ${name(x)} (text ${Math.round(t.right-t.left)}×${Math.round(t.bottom-t.top)}, box ${Math.round(b.width)}×${Math.round(b.height)})`);
+    break;
+   }
+   const c=getComputedStyle(e);
+   if(c.textOverflow==='ellipsis'&&e.scrollWidth>e.clientWidth+1)say(e,'is shortened with "…"');
+   if(c.webkitLineClamp!=='none'&&e.scrollHeight>e.clientHeight+2)say(e,'has more lines than it shows');
+  }
+ }
+ // Text set to show in full: every word of it on screen.
+ for(const e of document.querySelectorAll('[data-text]')){
+  if(!shown(e)||(e.closest('#cover')&&getComputedStyle($('#cover')).display==='none'))continue;
+  const norm=x=>x.replace(/\s+/g,' ').trim();
+  if(norm([...e.children].map(c=>c.textContent).join(' ')||e.textContent)!==norm(e.dataset.text))say(e,'leaves words out');
+ }
+ // Blocks that must not overlap, scene by scene.
+ const groups=[
+  ['#frame #logo','#frame #slot','#frame #prog'],
+  ['.scene .meta','.scene .card','.scene .hl','.scene .src','.scene .capwrap','#frame #ticker'],
+  ['.scene .rtitle','.scene .rsub','.scene .row','#frame #ticker'],
+  ['.card .vlabel','.card .big','.card .unit','.card .chips'],
+  ['.card .qt','.card .qa','.card .chips'],
+  ['.card .mh','.card .team','.card .vs','.card .facts'],
+  ['.card .ptitle','.card .pt'],
+  ['#cover .clogo','#cover .cchip','#cover .ckick','#cover .ctime','#cover .cdate','#cover .cbar','#cover .cpill','#cover .clead','#cover .cmore','#cover .cplay','#cover .csite'],
+  ['#o_logo','#o_title','#o_line','#o_slot','#o_date','#o_tag'],
+  ['#c_mark','#c_a','#c_b','#c_c','#c_d','#c_e'],
+ ];
+ const box=e=>{if(!e.firstElementChild&&e.textContent.trim()&&!/^(IMG|svg)$/i.test(e.tagName)){const r=document.createRange();r.selectNodeContents(e);const t=r.getBoundingClientRect(),b=R(e);return {left:Math.min(t.left,b.left),right:Math.max(t.right,b.right),top:b.top,bottom:b.bottom}}return R(e)};
+ for(const g of groups){
+  const els=g.flatMap(q=>[...document.querySelectorAll(q)]).filter(e=>shown(e)&&R(e).width>0&&!(e.closest('#cover')&&getComputedStyle($('#cover')).display==='none'));
+  for(let i=0;i<els.length;i++)for(let j=i+1;j<els.length;j++){
+   const a=box(els[i]),b=box(els[j]);
+   const ox=Math.min(a.right,b.right)-Math.max(a.left,b.left),oy=Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top);
+   if(ox>2&&oy>2)out.push(`${where}: ${name(els[i])} and ${name(els[j])} overlap (${Math.round(ox)}×${Math.round(oy)})`);
+  }
+ }
+ return out;
 };
 window.ready=document.fonts.load('700 40px NSB','বাংলা').then(()=>document.fonts.load('500 40px NSB','বাংলা')).then(()=>{build();render(0);return true});
 </script>
