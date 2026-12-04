@@ -85,6 +85,36 @@ export async function publishVideo(access: GraphAccess, video: Uint8Array, post:
   return { videoId: body.id, kind: "video", scheduled };
 }
 
+/**
+ * Puts a video on the Page's story now (Facebook's Stories API): an upload session, the file fetched by Facebook from
+ * its public address, then published. Stories can't be scheduled and are 60 seconds at most (the bulletin's story
+ * cut, bulletin-media.ts); they last a day. The story's post id.
+ */
+export async function publishStory(access: GraphAccess, fileUrl: string, opts: { aiMade?: boolean; waitMs?: number } = {}): Promise<{ postId: string; videoId: string }> {
+  const token = await pageToken(access);
+  const start = await graph<{ video_id: string; upload_url: string }>(`/${access.pageId}/video_stories`, { upload_phase: "start" }, token);
+  const res = await fetch(start.upload_url, { method: "POST", headers: { Authorization: `OAuth ${token}`, file_url: fileUrl }, signal: AbortSignal.timeout(180_000) });
+  const body = (await res.json().catch(() => ({}))) as { success?: boolean; error?: { message?: string }; debug_info?: { message?: string } };
+  if (!res.ok || !body.success) throw new Error(`Facebook didn't take the story's file (${res.status}): ${body.error?.message ?? body.debug_info?.message ?? "no reason given"}`);
+  // Facebook fetches and checks the file before the story can be published: asked again while it is still at it.
+  let last = "";
+  for (let i = 0; i < 8; i++) {
+    try {
+      const done = await graph<{ success?: boolean; post_id?: string }>(
+        `/${access.pageId}/video_stories`,
+        { upload_phase: "finish", video_id: start.video_id, ...(opts.aiMade ? { is_ai_generated: "true" } : {}) },
+        token,
+      );
+      if (done.post_id) return { postId: done.post_id, videoId: start.video_id };
+      last = "Facebook gave no post id";
+    } catch (e) {
+      last = (e as Error).message;
+    }
+    await new Promise((r) => setTimeout(r, opts.waitMs ?? 10_000));
+  }
+  throw new Error(`the story wasn't published: ${last}`);
+}
+
 export interface VideoState {
   /** out: on the Page. waiting: scheduled or still being processed. failed: Facebook gave up on it. */
   state: "out" | "waiting" | "failed";

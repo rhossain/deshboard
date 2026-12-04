@@ -82,6 +82,46 @@ export async function publishToInstagram(
   return { id, permalink, account };
 }
 
+/**
+ * A Reel's container: Instagram fetches the video from its public address (an MP4 with its index at the front) and
+ * processes it, which takes a while for a video, so it is made when the bulletin's video is and published at its time
+ * (publishReel). Containers expire after a day. Its id.
+ */
+export async function prepareReel(access: GraphAccess, reel: { videoUrl: string; caption: string; coverUrl?: string }, opts: { igUserId?: string } = {}): Promise<string> {
+  const token = await pageToken(access);
+  const account = await instagramAccount(access, token, opts.igUserId);
+  const { id } = await graph<{ id: string }>(
+    `/${account.id}/media`,
+    { media_type: "REELS", video_url: reel.videoUrl, caption: reel.caption, share_to_feed: "true", ...(reel.coverUrl ? { cover_url: reel.coverUrl } : {}) },
+    token,
+  );
+  return id;
+}
+
+/** Where a container stands: ready to publish, still processing, or failed (expired, or Instagram's error). */
+export async function containerState(access: GraphAccess, id: string): Promise<{ state: "ready" | "processing" | "failed" | "published"; detail?: string }> {
+  const token = await pageToken(access);
+  const { status_code, status } = await graph<{ status_code?: string; status?: string }>(`/${id}`, { fields: "status_code,status" }, token, "GET");
+  if (status_code === "FINISHED") return { state: "ready" };
+  if (status_code === "PUBLISHED") return { state: "published" };
+  if (status_code === "ERROR" || status_code === "EXPIRED") return { state: "failed", detail: `${status_code}${status ? `: ${status}` : ""}` };
+  return { state: "processing", detail: status_code };
+}
+
+/** Publishes a ready container now; the post's id and address. */
+export async function publishReel(access: GraphAccess, container: string, opts: { igUserId?: string } = {}): Promise<{ id: string; permalink: string | null }> {
+  const token = await pageToken(access);
+  const account = await instagramAccount(access, token, opts.igUserId);
+  const { id } = await graph<{ id: string }>(`/${account.id}/media_publish`, { creation_id: container }, token);
+  let permalink: string | null = null;
+  try {
+    permalink = (await graph<{ permalink?: string }>(`/${id}`, { fields: "permalink" }, token, "GET")).permalink ?? null;
+  } catch {
+    // Out; its address is only for the admin's link.
+  }
+  return { id, permalink };
+}
+
 /** The account, and how many of its 24-hour posting allowance are used (for the admin's health page). */
 export async function instagramHealth(access: GraphAccess, igUserId?: string): Promise<{ ok: boolean; username?: string; used?: number; limit?: number; error?: string }> {
   try {

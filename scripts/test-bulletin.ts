@@ -46,7 +46,7 @@ import {
   setChannel,
 } from "../src/lib/bulletin-store";
 import { findVoice, speak, wordTimes } from "../src/lib/elevenlabs";
-import { publishVideo, REEL_MAX_SECONDS, setThumbnail, videoLink, videoState } from "../src/lib/facebook-reels";
+import { publishStory, publishVideo, REEL_MAX_SECONDS, setThumbnail, videoLink, videoState } from "../src/lib/facebook-reels";
 import type { PostChoice } from "../src/lib/page-posts";
 import { ActionError } from "../src/lib/social-actions";
 import { bulletinButtons, bulletinReviewText } from "../src/lib/telegram-bulletin";
@@ -57,6 +57,8 @@ import type { NewsItem } from "../src/lib/types";
 import { type RenderedScene, STORY_MAX_SECONDS, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
 import { bulletinSlug, bulletinsFile, siteBulletin } from "../src/lib/bulletin-site";
 import { putObject, r2FromEnv } from "../src/lib/r2";
+import { CHANNEL_LATE_MS, channelLine, channelStep, channelSwitches } from "../src/lib/bulletin-channels";
+import { containerState, prepareReel, publishReel } from "../src/lib/instagram-graph";
 
 /** What the test uses of node:sqlite, which the project's Node types don't describe yet. */
 interface Sqlite {
@@ -678,6 +680,12 @@ function fakeGraph(calls: GraphCall[], state: Record<string, unknown> = { video_
     if (url.includes("rupload.facebook.com")) return json({ success: true });
     if (url.includes("graph-video.facebook.com")) return json({ id: "vid_long" });
     if (url.includes("/video_reels")) return json(params.upload_phase === "start" ? { video_id: "vid_1", upload_url: "https://rupload.facebook.com/video-upload/v23.0/vid_1" } : { success: true });
+    if (url.includes("/video_stories")) return json(params.upload_phase === "start" ? { video_id: "story_v", upload_url: "https://rupload.facebook.com/video-upload/v23.0/story_v" } : { success: true, post_id: "PAGE_story1" });
+    if (params.fields === "instagram_business_account{id,username}") return json({ instagram_business_account: { id: "IG1", username: "bartaboard" } });
+    if (url.endsWith("/IG1/media")) return json({ id: "cont_1" });
+    if (url.endsWith("/IG1/media_publish")) return json({ id: "igm_1" });
+    if (params.fields === "status_code,status") return json({ status_code: String(state.ig ?? "FINISHED") });
+    if (params.fields === "permalink") return json({ permalink: "https://www.instagram.com/reel/abc/" });
     if (method === "DELETE") return json({ success: true });
     if (params.fields === "access_token") return json({ access_token: "page-token" });
     if (params.fields === "permalink_url") return json({ permalink_url: "/reel/999/" });
@@ -793,6 +801,49 @@ async function facebook() {
       assert.equal(asked, 3);
     } finally {
       globalThis.fetch = real;
+    }
+  });
+
+  await test("the story: Facebook fetches the cut from its address, then it is published", async () => {
+    const calls: GraphCall[] = [];
+    const undo = fakeGraph(calls);
+    try {
+      const out = await publishStory(access, "https://media.bartaboard.com/bulletins/b_1/story.mp4", { aiMade: true, waitMs: 0 });
+      assert.deepEqual(out, { postId: "PAGE_story1", videoId: "story_v" });
+      const posts = calls.filter((c) => c.method === "POST");
+      assert.ok(posts[0].url.endsWith("/PAGE/video_stories"));
+      assert.equal(posts[0].params.upload_phase, "start");
+      assert.equal(posts[1].headers.file_url, "https://media.bartaboard.com/bulletins/b_1/story.mp4");
+      assert.equal(posts[1].headers.Authorization, "OAuth page-token");
+      assert.equal(posts[2].params.upload_phase, "finish");
+      assert.equal(posts[2].params.video_id, "story_v");
+      assert.equal(posts[2].params.is_ai_generated, "true");
+    } finally {
+      undo();
+    }
+  });
+
+  await test("the Instagram Reel: a container from the video's address, then published when it is ready", async () => {
+    const calls: GraphCall[] = [];
+    const ig: Record<string, unknown> = { ig: "IN_PROGRESS" };
+    const undo = fakeGraph(calls, ig);
+    try {
+      const id = await prepareReel(access, { videoUrl: "https://media.bartaboard.com/b/video.mp4", caption: "বুলেটিন", coverUrl: "https://media.bartaboard.com/b/cover.jpg" });
+      assert.equal(id, "cont_1");
+      const made = calls.find((c) => c.url.endsWith("/IG1/media"))!;
+      assert.equal(made.params.media_type, "REELS");
+      assert.equal(made.params.video_url, "https://media.bartaboard.com/b/video.mp4");
+      assert.equal(made.params.cover_url, "https://media.bartaboard.com/b/cover.jpg");
+      assert.equal(made.params.share_to_feed, "true");
+      assert.deepEqual(await containerState(access, id), { state: "processing", detail: "IN_PROGRESS" });
+      ig.ig = "FINISHED";
+      assert.deepEqual(await containerState(access, id), { state: "ready" });
+      ig.ig = "EXPIRED";
+      assert.equal((await containerState(access, id)).state, "failed");
+      assert.deepEqual(await publishReel(access, id), { id: "igm_1", permalink: "https://www.instagram.com/reel/abc/" });
+      assert.equal(calls.find((c) => c.url.endsWith("/IG1/media_publish"))!.params.creation_id, "cont_1");
+    } finally {
+      undo();
     }
   });
 
@@ -1077,6 +1128,23 @@ async function table() {
     const listed = await listBulletins(db, { statuses: ["posted"] });
     assert.ok(listed.some((x) => x.id === b.id));
     assert.ok(listed.every((x) => x.status === "posted"));
+  });
+
+  await test("the other destinations: which are on, and what is due when", async () => {
+    assert.deepEqual(channelSwitches({}), { story: true, instagram: true, youtube: false });
+    assert.deepEqual(channelSwitches({ BULLETIN_STORY: "off", BULLETIN_YOUTUBE: "on" }), { story: false, instagram: true, youtube: true });
+    const at = Date.parse("2026-11-15T10:00:00.000Z");
+    const b = { ...(await createBulletin(db, { stories }, "panel:test", now)), scheduledAt: new Date(at).toISOString(), status: "ready" as const, channels: { story: { state: "waiting" as const }, instagram: { state: "posted" as const } } };
+    assert.equal(channelStep(b, "story", at - 60_000), "wait");
+    assert.equal(channelStep(b, "story", at), "post");
+    assert.equal(channelStep({ ...b, status: "posted" }, "story", at + 10 * 60_000), "post");
+    assert.equal(channelStep(b, "story", at + CHANNEL_LATE_MS + 1), "late");
+    assert.equal(channelStep({ ...b, status: "skipped" }, "story", at), "stop");
+    assert.equal(channelStep({ ...b, status: "rendering" }, "story", at), "wait");
+    assert.equal(channelStep(b, "instagram", at), "none");
+    assert.equal(channelStep(b, "youtube", at), "none");
+    assert.equal(channelLine("story", { state: "failed", error: "x" }), "Facebook story: failed: x");
+    assert.equal(channelLine("youtube", undefined), null);
   });
 
   await test("a destination's state is set alone, the others kept", async () => {

@@ -27,7 +27,10 @@ import { judgeUpdate, SCRIPT_MODEL, writeScript } from "../src/lib/bulletin-scri
 import { type Bulletin, type BulletinMedia, bulletinForSlot, getBulletin, insertBulletin, listBulletins, setChannel, updateBulletin } from "../src/lib/bulletin-store";
 import { findVoice, speak, VOICE_MODEL, VOICE_NAME } from "../src/lib/elevenlabs";
 import { graphFromEnv } from "../src/lib/facebook-graph";
-import { publishVideo, setThumbnail, videoLink, videoState } from "../src/lib/facebook-reels";
+import { publishStory, publishVideo, setThumbnail, videoLink, videoState } from "../src/lib/facebook-reels";
+import { channelStep, channelSwitches } from "../src/lib/bulletin-channels";
+import { containerState, prepareReel, publishReel } from "../src/lib/instagram-graph";
+import type { GraphAccess } from "../src/lib/facebook-graph";
 import { durationOf, makeStoryCut, makeWebCopy, type RenderedScene, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
 import { putObject, r2FromEnv } from "../src/lib/r2";
 import { DATA_DIR, type PackedFeed, unpackFeed } from "../src/lib/packed";
@@ -220,6 +223,32 @@ async function plan(db: Db): Promise<void> {
       }
     }
   }
+  // 5. The other destinations whose time has come (bulletin-channels.ts): the story and the Instagram Reel go out now;
+  // those of a stopped bulletin stop; past 45 minutes, given up.
+  if (fb && MODE === "on" && !settings.paused) {
+    const recentOnes = await listBulletins(db, { from: new Date(now - 24 * 3600_000).toISOString(), to: new Date(now + 3600_000).toISOString(), limit: 60 });
+    for (const b of recentOnes) {
+      let touched = false;
+      for (const name of ["story", "instagram"] as const) {
+        const step = channelStep(b, name, now);
+        if (step === "none" || step === "wait") continue;
+        touched = true;
+        try {
+          if (step === "stop") await setChannel(db, b.id, name, { ...b.channels[name]!, state: "stopped" });
+          else if (step === "late") {
+            await setChannel(db, b.id, name, { ...b.channels[name]!, state: "failed", error: "its time passed before it could go out" });
+            say(`- ${clockBn(Date.parse(b.scheduledAt))}: the ${name === "story" ? "story" : "Instagram Reel"} missed its time`);
+          } else await postChannel(db, b, name, fb, now);
+        } catch (e) {
+          say(`- ${clockBn(Date.parse(b.scheduledAt))}: ${name === "story" ? "story" : "Instagram"}: ${(e as Error).message}; the next run tries again`);
+        }
+      }
+      if (touched) {
+        const fresh = await getBulletin(db, b.id);
+        if (fresh) await syncBulletinTelegram(db, fresh, tg, review);
+      }
+    }
+  }
   if (!log.length) say("- nothing due");
 }
 
@@ -267,6 +296,70 @@ async function storeMedia(id: string, dir: string, video: string, storyCount: nu
     say(`- files: not kept (${(e as Error).message}), so no website, story or Instagram`);
     return null;
   }
+}
+
+/**
+ * The other destinations, once the Reel is on the Page: the story waits for the bulletin's time (the timed run posts
+ * it), Instagram's container is made now so Instagram has the video processed by then. Each as its switch says
+ * (bulletin-channels.ts); without the kept files, neither can go. The bulletin as it now stands.
+ */
+async function prepareChannels(db: Db, id: string, fb: GraphAccess, caption: string): Promise<Bulletin> {
+  const sw = channelSwitches(env);
+  let b = (await getBulletin(db, id))!;
+  const media = b.channels.media;
+  const noFiles = { state: "failed" as const, error: "its files weren't kept (R2), so there was nothing to post from" };
+  b = await setChannel(db, id, "story", !sw.story ? { state: "off" } : media ? { state: "waiting" } : noFiles);
+  if (!sw.instagram) b = await setChannel(db, id, "instagram", { state: "off" });
+  else if (!media) b = await setChannel(db, id, "instagram", noFiles);
+  else {
+    try {
+      const container = await prepareReel(fb, { videoUrl: media.video, caption: caption.slice(0, 2200), coverUrl: media.cover }, { igUserId: env.IG_USER_ID?.trim() || undefined });
+      b = await setChannel(db, id, "instagram", { state: "waiting", id: container });
+      say("- Instagram: the Reel is being prepared, to go out at its time");
+    } catch (e) {
+      b = await setChannel(db, id, "instagram", { state: "failed", error: (e as Error).message });
+      say(`- Instagram: couldn't be prepared (${(e as Error).message})`);
+    }
+  }
+  return b;
+}
+
+/** The story or the Instagram Reel of a bulletin whose time has come: out, waited for, or given up. */
+async function postChannel(db: Db, b: Bulletin, name: "story" | "instagram", fb: GraphAccess, now: number): Promise<void> {
+  const when = clockBn(Date.parse(b.scheduledAt));
+  const media = b.channels.media;
+  if (!media) {
+    await setChannel(db, b.id, name, { state: "failed", error: "its files weren't kept" });
+    return;
+  }
+  if (name === "story") {
+    const out = await publishStory(fb, media.story, { aiMade: true });
+    await setChannel(db, b.id, "story", { state: "posted", id: out.postId, at: new Date(now).toISOString() });
+    say(`- ${when}: on the Page's story${media.storyKeeps < b.stories.length ? ` (cut to ${media.storyKeeps} of ${b.stories.length} stories, ${media.storyDuration} s)` : ""}`);
+    return;
+  }
+  const igUserId = env.IG_USER_ID?.trim() || undefined;
+  const container = b.channels.instagram?.id;
+  const state = container ? await containerState(fb, container) : { state: "failed" as const, detail: "no container" };
+  if (state.state === "processing") {
+    say(`- ${when}: Instagram is still processing the Reel; the next run looks again`);
+    return;
+  }
+  if (state.state === "failed") {
+    // Expired or refused: made once more, to go at the next run.
+    if (b.channels.instagram?.error?.startsWith("made again")) {
+      await setChannel(db, b.id, "instagram", { state: "failed", error: `Instagram couldn't take the video (${state.detail})` });
+      say(`- ${when}: Instagram couldn't take the video (${state.detail})`);
+      return;
+    }
+    const again = await prepareReel(fb, { videoUrl: media.video, caption: (b.caption || "").slice(0, 2200), coverUrl: media.cover }, { igUserId });
+    await setChannel(db, b.id, "instagram", { state: "waiting", id: again, error: `made again after ${state.detail}` });
+    say(`- ${when}: Instagram's container ${state.detail}; made again, for the next run`);
+    return;
+  }
+  const out = state.state === "published" ? { id: container!, permalink: null } : await publishReel(fb, container!, { igUserId });
+  await setChannel(db, b.id, "instagram", { state: "posted", id: out.id, ...(out.permalink ? { link: out.permalink } : {}), at: new Date(now).toISOString() });
+  say(`- ${when}: on Instagram`);
 }
 
 async function make(db: Db, id: string): Promise<number> {
@@ -372,6 +465,7 @@ async function make(db: Db, id: string): Promise<number> {
         }
       }
     }
+    done = await prepareChannels(db, id, fb, caption);
     await syncBulletinTelegram(db, done, tg, review);
     return 0;
   } catch (e) {
