@@ -274,6 +274,8 @@ try {
     await run("ffmpeg", ["-y", "-loglevel", "error", ...inputs, "-filter_complex", filter, "-map", "0:v", "-map", "[a]",
       "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-shortest", "-movflags", "+faststart", tmpOut]);
     fs.copyFileSync(tmpOut, out);
+    // The scenes' times beside the video, for the cuts made from it (src/lib/bulletin-media.ts).
+    fs.writeFileSync(out.replace(/\.mp4$/i, "") + ".scenes.json", JSON.stringify(scenes.map(({ k, i, s, e }) => ({ k, ...(i === undefined ? {} : { i }), s, e }))));
     const missing = voices.filter((v) => !v).length;
     console.log(`${out}: ${total.toFixed(1)} s, ${spec.stories.length} stories${missing ? `, ${missing} without a voice clip (captions estimated)` : ""}`);
   }

@@ -43,6 +43,7 @@ import {
   skipBulletin,
   StaleBulletin,
   updateBulletin,
+  setChannel,
 } from "../src/lib/bulletin-store";
 import { findVoice, speak, wordTimes } from "../src/lib/elevenlabs";
 import { publishVideo, REEL_MAX_SECONDS, setThumbnail, videoLink, videoState } from "../src/lib/facebook-reels";
@@ -53,6 +54,9 @@ import type { Story } from "../src/lib/stories";
 import type { Db, SqlValue } from "../src/lib/social-db";
 import { DEFAULT_SETTINGS, queueSettings } from "../src/lib/social-settings";
 import type { NewsItem } from "../src/lib/types";
+import { type RenderedScene, STORY_MAX_SECONDS, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
+import { bulletinSlug, bulletinsFile, siteBulletin } from "../src/lib/bulletin-site";
+import { putObject, r2FromEnv } from "../src/lib/r2";
 
 /** What the test uses of node:sqlite, which the project's Node types don't describe yet. */
 interface Sqlite {
@@ -353,6 +357,56 @@ test("the picker takes a judged update in its place, credits what is new, and no
   const many = pickBulletin([...three.map((x) => x.story), ...fresh], { now: NOW, count: 5, since, told: three.map((x) => x.told), updates: all });
   assert.equal(many.picks.filter((c) => c.followUpOf).length, MAX_UPDATES);
   assert.equal(many.alternatives.filter((c) => c.followUpOf).length, 1);
+});
+
+// ---------- the files: the story's cut, the site's addresses, R2 ----------
+
+test("the story's cut: whole stories while they fit in 60 seconds, the opener and the closer always", () => {
+  const scenes = (lengths: number[]): RenderedScene[] => {
+    const out: RenderedScene[] = [{ k: "open", s: 0, e: 3.2 }, { k: "run", s: 3.2, e: 8.4 }];
+    let t = 8.4;
+    lengths.forEach((d, i) => {
+      out.push({ k: "story", i, s: t, e: t + d });
+      t += d;
+    });
+    out.push({ k: "close", s: t, e: t + 3.6 });
+    return out;
+  };
+  // 8.4 + 5×9 + 3.6 = 57: all of it.
+  assert.equal(storyCutPlan(scenes([9, 9, 9, 9, 9])), null);
+  // 8.4 + 5×14 + 3.6 = 82: three stories fit (8.4 + 42 + 3.6 = 54), not four (68).
+  const long = scenes([14, 14, 14, 14, 14]);
+  const plan = storyCutPlan(long)!;
+  assert.deepEqual(plan, [[0, 50.4], [78.4, 82]]);
+  assert.equal(storiesKept(long, plan), 3);
+  const length = plan.reduce((n, [a, b]) => n + b - a, 0);
+  assert.ok(length <= STORY_MAX_SECONDS, String(length));
+  // A first story too long for the story keeps the opener and the closer.
+  assert.deepEqual(storyCutPlan(scenes([50, 10])), [[0, 8.4], [68.4, 72]]);
+});
+
+test("a bulletin's address on the site: the Dhaka date and time", () => {
+  assert.equal(bulletinSlug(Date.parse("2026-12-04T15:00:00.000Z")), "2026-12-04-2100");
+  assert.equal(bulletinSlug(Date.parse("2026-12-04T19:05:00.000Z")), "2026-12-05-0105");
+});
+
+test("R2: a file stored through the S3 API, signed, at its public address", async () => {
+  assert.equal(r2FromEnv({}), null);
+  const r2 = r2FromEnv({ R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "kid", R2_SECRET_ACCESS_KEY: "secret" })!;
+  assert.equal(r2.bucket, "bartaboard-media");
+  const seen: Request[] = [];
+  const fake = (async (req: Request) => {
+    seen.push(req);
+    return new Response("", { status: 200 });
+  }) as unknown as typeof fetch;
+  const url = await putObject(r2, "bulletins/b_1-x/video.mp4", new Uint8Array([1, 2, 3]), "video/mp4", fake);
+  assert.equal(url, "https://media.bartaboard.com/bulletins/b_1-x/video.mp4");
+  assert.equal(seen[0].method, "PUT");
+  assert.equal(seen[0].url, "https://acc.r2.cloudflarestorage.com/bartaboard-media/bulletins/b_1-x/video.mp4");
+  assert.match(seen[0].headers.get("authorization") ?? "", /^AWS4-HMAC-SHA256 Credential=kid\/\d{8}\/auto\/s3\/aws4_request/);
+  assert.equal(seen[0].headers.get("content-type"), "video/mp4");
+  const refuse = (async () => new Response("denied", { status: 403 })) as unknown as typeof fetch;
+  await assert.rejects(putObject(r2, "k", new Uint8Array(1), "image/jpeg", refuse), /R2 answered 403/);
 });
 
 // ---------- the script writer and the voice, against stand-in services ----------
@@ -1023,6 +1077,45 @@ async function table() {
     const listed = await listBulletins(db, { statuses: ["posted"] });
     assert.ok(listed.some((x) => x.id === b.id));
     assert.ok(listed.every((x) => x.status === "posted"));
+  });
+
+  await test("a destination's state is set alone, the others kept", async () => {
+    const b = await createBulletin(db, { stories }, "panel:test", now);
+    assert.deepEqual(b.channels, {});
+    const media = { video: "https://m/v.mp4", web: "https://m/w.mp4", story: "https://m/s.mp4", cover: "https://m/c.jpg", duration: 72.4, storyDuration: 58.1, storyKeeps: 3, chapters: [[8.4, 20.1]] as [number, number][] };
+    await setChannel(db, b.id, "media", media);
+    const two = await setChannel(db, b.id, "instagram", { state: "waiting", id: "c_1" });
+    assert.deepEqual(two.channels.media, media);
+    assert.equal(two.channels.instagram?.id, "c_1");
+    const three = await setChannel(db, b.id, "media", { ...media, web: "https://m/w2.mp4" });
+    assert.equal(three.channels.instagram?.state, "waiting");
+    assert.equal(three.channels.media?.web, "https://m/w2.mp4");
+  });
+
+  await test("the website's bulletins: out (or past their time on Facebook), files kept, newest first", async () => {
+    const at = Date.parse("2026-11-15T04:00:00.000Z"); // 10:00 Dhaka
+    const media = { video: "https://m/v.mp4", web: "https://m/w.mp4", story: "https://m/v.mp4", cover: "https://m/c.jpg", duration: 40, storyDuration: 40, storyKeeps: 2, chapters: [[8.4, 18], [18, 30]] as [number, number][] };
+    const two = [stories[0], { ...stories[0], headline: "দ্বিতীয় খবর", link: "https://example.com/second" }];
+    const base = { ...(await createBulletin(db, { stories }, "panel:test", now)), stories: two, scheduledAt: new Date(at).toISOString() };
+    const posted = { ...base, status: "posted" as const, permalink: "https://fb/r/1", channels: { media, instagram: { state: "posted" as const, link: "https://ig/p/1" }, youtube: { state: "waiting" as const } } };
+    const site = siteBulletin(posted, at + 60_000)!;
+    assert.equal(site.slug, "2026-11-15-1000");
+    assert.equal(site.label, "সকাল ১০টা");
+    assert.equal(site.look, "morning");
+    assert.equal(site.video, media.web);
+    assert.deepEqual(site.stories.map((s) => [s.start, s.end]), [[8.4, 18], [18, 30]]);
+    assert.equal(site.stories[0].link, stories[0].link);
+    assert.equal(site.stories[1].link, "https://example.com/second");
+    assert.deepEqual(site.links, { facebook: "https://fb/r/1", instagram: "https://ig/p/1" });
+    // Not before its time; not without its files; not stopped, failed or dry.
+    assert.equal(siteBulletin(posted, at - 60_000), null);
+    assert.equal(siteBulletin({ ...posted, channels: {} }, at + 60_000), null);
+    for (const status of ["skipped", "failed", "dry", "rendering"] as const) assert.equal(siteBulletin({ ...posted, status }, at + 60_000), null);
+    assert.ok(siteBulletin({ ...posted, status: "ready" }, at + 60_000));
+    const later = { ...posted, id: "b_later", scheduledAt: new Date(at + 6 * 3600_000).toISOString() };
+    const twin = { ...posted, id: "b_twin_abcd" };
+    const file = bulletinsFile([posted, later, twin], at + 7 * 3600_000);
+    assert.deepEqual(file.bulletins.map((b) => b.slug), ["2026-11-15-1600", "2026-11-15-1000", "2026-11-15-1000-abcd"]);
   });
 }
 

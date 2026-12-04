@@ -11,6 +11,50 @@ import { audit, newId } from "./social-store";
 export type BulletinKind = "slot" | "manual";
 export type BulletinStatus = "draft" | "approved" | "rendering" | "ready" | "posting" | "posted" | "rejected" | "skipped" | "failed" | "dry";
 
+/** Where a bulletin's files are kept (Cloudflare R2, src/lib/r2.ts): public addresses. */
+export interface BulletinMedia {
+  /** The video as rendered (1080×1920): what is posted from an address (Instagram). */
+  video: string;
+  /** The website's smaller copy (720×1280). */
+  web: string;
+  /** The story's cut, 60 seconds at most (the video itself when it is that short). */
+  story: string;
+  /** The cover: the video's first frame, its thumbnail everywhere. */
+  cover: string;
+  /** Seconds: the video's, and the story's. */
+  duration: number;
+  storyDuration: number;
+  /** How many stories the story's cut keeps. */
+  storyKeeps: number;
+  /** Each story's start and end in the video (seconds), for the website's chapters. */
+  chapters: [number, number][];
+}
+
+/** How far a destination got with a bulletin. */
+export interface ChannelState {
+  /**
+   * waiting: to go out at the bulletin's time (prepared, when the destination allows: Instagram's container, YouTube's
+   * scheduled upload). posted: out. failed: gave up (error). stopped: taken off, or never sent because the bulletin
+   * was stopped. off: the destination is switched off.
+   */
+  state: "waiting" | "posted" | "failed" | "stopped" | "off";
+  /** The destination's id for it (the story's post, Instagram's container then media, YouTube's video). */
+  id?: string;
+  link?: string;
+  at?: string;
+  error?: string;
+}
+
+/** A bulletin beyond the Facebook Reel (fbPostId): its files, and the other destinations (migrations/0006). */
+export interface BulletinChannels {
+  media?: BulletinMedia;
+  story?: ChannelState;
+  instagram?: ChannelState;
+  youtube?: ChannelState;
+}
+export type ChannelName = "story" | "instagram" | "youtube";
+export const CHANNELS: ChannelName[] = ["story", "instagram", "youtube"];
+
 export interface Bulletin {
   id: string;
   platform: string;
@@ -38,6 +82,7 @@ export interface Bulletin {
   createdAt: string;
   updatedAt: string;
   version: number;
+  channels: BulletinChannels;
 }
 
 /** Where a bulletin can go from each state. */
@@ -106,6 +151,7 @@ function fromRow(r: Row): Bulletin {
     createdAt: String(r.created_at),
     updatedAt: String(r.updated_at),
     version: Number(r.version),
+    channels: json<BulletinChannels>(r.channels, {}),
   };
 }
 
@@ -114,7 +160,7 @@ export type BulletinFields = Partial<
   Pick<
     Bulletin,
     | "status" | "slot" | "scheduledAt" | "stories" | "alternatives" | "caption" | "locked" | "edited" | "duration" | "note" | "error"
-    | "fbPostId" | "permalink" | "telegramMessageId" | "decidedBy" | "decidedAt" | "postedAt" | "createdBy"
+    | "fbPostId" | "permalink" | "telegramMessageId" | "decidedBy" | "decidedAt" | "postedAt" | "createdBy" | "channels"
   >
 >;
 
@@ -122,6 +168,7 @@ const COLUMNS: Record<keyof BulletinFields, string> = {
   status: "status", slot: "slot", scheduledAt: "scheduled_at", stories: "stories", alternatives: "alternatives", caption: "caption",
   locked: "locked", edited: "edited", duration: "duration", note: "note", error: "error", fbPostId: "fb_post_id", permalink: "permalink",
   telegramMessageId: "telegram_message_id", decidedBy: "decided_by", decidedAt: "decided_at", postedAt: "posted_at", createdBy: "created_by",
+  channels: "channels",
 };
 
 function columns(fields: BulletinFields): [string[], SqlValue[]] {
@@ -131,7 +178,7 @@ function columns(fields: BulletinFields): [string[], SqlValue[]] {
     if (value === undefined || !COLUMNS[key]) continue;
     names.push(COLUMNS[key]);
     values.push(
-      key === "stories" || key === "alternatives" ? JSON.stringify(value) : typeof value === "boolean" ? (value ? 1 : 0) : (value as SqlValue),
+      key === "stories" || key === "alternatives" || key === "channels" ? JSON.stringify(value) : typeof value === "boolean" ? (value ? 1 : 0) : (value as SqlValue),
     );
   }
   return [names, values];
@@ -202,6 +249,20 @@ export async function updateBulletin(db: Db, id: string, version: number, change
   if (!n || !bulletin) throw new StaleBulletin(id, bulletin);
   await audit(db, actor, action, id, detail ?? { ...changes, stories: changes.stories?.length, alternatives: undefined });
   return bulletin;
+}
+
+/** Sets one destination's state (or the files), keeping the others: read, merged, written against the version read. */
+export async function setChannel<K extends keyof BulletinChannels>(db: Db, id: string, key: K, value: BulletinChannels[K], actor = "run"): Promise<Bulletin> {
+  for (let i = 0; i < 3; i++) {
+    const current = await getBulletin(db, id);
+    if (!current) throw new StaleBulletin(id, null);
+    try {
+      return await updateBulletin(db, id, current.version, { channels: { ...current.channels, [key]: value } }, actor, `bulletin.${String(key)}`, value);
+    } catch (e) {
+      if (!(e instanceof StaleBulletin)) throw e;
+    }
+  }
+  throw new BulletinError(`The bulletin kept changing while its ${String(key)} was being saved.`);
 }
 
 // ---------- what a person does ----------

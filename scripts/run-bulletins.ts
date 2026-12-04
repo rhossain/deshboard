@@ -24,10 +24,12 @@ import { BULLETIN_TIMES, bulletinCaption, bulletinSpec, type BulletinStory, bull
 import { pickBulletin, type ToldStory, type UpdateVerdict, updateCandidates } from "../src/lib/bulletin-pick";
 import { bulletinStep, NEVER_FINISHED, REDRAFTS, stillWorthMaking } from "../src/lib/bulletin-queue";
 import { judgeUpdate, SCRIPT_MODEL, writeScript } from "../src/lib/bulletin-script";
-import { type Bulletin, bulletinForSlot, getBulletin, insertBulletin, listBulletins, updateBulletin } from "../src/lib/bulletin-store";
+import { type Bulletin, type BulletinMedia, bulletinForSlot, getBulletin, insertBulletin, listBulletins, setChannel, updateBulletin } from "../src/lib/bulletin-store";
 import { findVoice, speak, VOICE_MODEL, VOICE_NAME } from "../src/lib/elevenlabs";
 import { graphFromEnv } from "../src/lib/facebook-graph";
 import { publishVideo, setThumbnail, videoLink, videoState } from "../src/lib/facebook-reels";
+import { durationOf, makeStoryCut, makeWebCopy, type RenderedScene, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
+import { putObject, r2FromEnv } from "../src/lib/r2";
 import { DATA_DIR, type PackedFeed, unpackFeed } from "../src/lib/packed";
 import { pageStories } from "../src/lib/page-posts";
 import { apiAccessFromEnv, type Db, fromApi } from "../src/lib/social-db";
@@ -221,6 +223,52 @@ async function plan(db: Db): Promise<void> {
   if (!log.length) say("- nothing due");
 }
 
+/**
+ * The bulletin's files kept where its time's posts and the website take them from (Cloudflare R2): the video, the
+ * website's copy, the story's cut and the cover. Null, and said why, when R2 isn't set up or a step fails: the
+ * Facebook Reel doesn't need them.
+ */
+async function storeMedia(id: string, dir: string, video: string, storyCount: number): Promise<BulletinMedia | null> {
+  const r2 = r2FromEnv(env);
+  if (!r2) {
+    say("- files: not kept (R2 isn't set up: R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY), so no website, story or Instagram");
+    return null;
+  }
+  try {
+    const base = video.replace(/\.mp4$/i, "");
+    const scenes = JSON.parse(readFileSync(`${base}.scenes.json`, "utf8")) as RenderedScene[];
+    const web = path.join(dir, "web.mp4");
+    makeWebCopy(video, web);
+    const parts = storyCutPlan(scenes);
+    let story = video;
+    let storyKeeps = storyCount;
+    if (parts) {
+      story = path.join(dir, "story.mp4");
+      makeStoryCut(video, story, parts);
+      storyKeeps = storiesKept(scenes, parts);
+    }
+    // A name per making: a bulletin made again never meets an old copy in a cache.
+    const folder = `bulletins/${id}-${Date.now().toString(36)}`;
+    const put = (file: string, name: string, type: string) => putObject(r2, `${folder}/${name}`, readFileSync(file), type);
+    const media: BulletinMedia = {
+      video: await put(video, "video.mp4", "video/mp4"),
+      web: await put(web, "web.mp4", "video/mp4"),
+      story: story === video ? "" : await put(story, "story.mp4", "video/mp4"),
+      cover: await put(`${base}.cover.jpg`, "cover.jpg", "image/jpeg"),
+      duration: durationOf(video) ?? 0,
+      storyDuration: durationOf(story) ?? 0,
+      storyKeeps,
+      chapters: scenes.filter((s) => s.k === "story").map((s) => [Math.round(s.s * 10) / 10, Math.round(s.e * 10) / 10]),
+    };
+    if (!media.story) media.story = media.video;
+    say(`- files kept: video, website copy (${(readFileSync(web).length / 1e6).toFixed(1)} MB), story ${parts ? `cut to ${media.storyDuration} s, ${storyKeeps} of ${storyCount} stories` : "the whole video"}, cover`);
+    return media;
+  } catch (e) {
+    say(`- files: not kept (${(e as Error).message}), so no website, story or Instagram`);
+    return null;
+  }
+}
+
 async function make(db: Db, id: string): Promise<number> {
   const settings = queueSettings(await readSettings(db));
   const review = { lockMinutes: settings.bulletinLockMinutes, policy: settings.bulletinPolicy, trial: MODE !== "on" };
@@ -282,6 +330,8 @@ async function make(db: Db, id: string): Promise<number> {
     const probe = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", video], { encoding: "utf8" });
     const duration = Math.round(Number(probe.stdout) * 10) / 10 || null;
     say(`- render: ${(bytes.length / 1e6).toFixed(1)} MB, ${duration ?? "?"} s`);
+    const media = await storeMedia(id, dir, video, stories.length);
+    if (media) b = await setChannel(db, id, "media", media);
 
     const posting = MODE === "on" && !settings.paused;
     const fb = graphFromEnv(env);

@@ -66,6 +66,16 @@ jobs:
             .data
             public/logos
           key: news-data-${{ github.run_id }}
+      # Video bulletins for the website (scripts/export-bulletins.ts, docs/bulletin.md): those out, with their files
+      # kept in R2, written to public/data/bulletins.json before the build. The admin's database unreadable, the live
+      # site's file is kept.
+      - name: Bulletins for the website
+        continue-on-error: true
+        run: npx tsx scripts/export-bulletins.ts
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          SOCIAL_DB_TOKEN: ${{ secrets.SOCIAL_DB_TOKEN }}
       - run: npm run build
         env:
           SITE_URL: ${{ vars.SITE_URL }}
