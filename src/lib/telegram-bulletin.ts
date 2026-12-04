@@ -56,7 +56,7 @@ function stateLine(b: Bulletin, o: BulletinReviewOptions): string {
 export function bulletinReviewText(b: Bulletin, o: BulletinReviewOptions): string {
   const at = Date.parse(b.scheduledAt);
   const head = `🎬 Video bulletin · ${clockBn(at)} (${dhakaClock(at)})${b.kind === "manual" ? " · by hand" : ""}${o.trial ? " · trial" : ""}`;
-  const stories = b.stories.map((s, i) => `${i + 1}. ${s.script}\n   — ${s.source}${s.more ? ` +${s.more}` : ""} · ${GRAPHIC[s.visual.type] ?? s.visual.type}`);
+  const stories = b.stories.map((s, i) => `${i + 1}. ${s.update ? `🔄 Update${s.update.what ? ` (${s.update.what})` : ""}: ` : ""}${s.script}\n   — ${s.source}${s.more ? ` +${s.more}` : ""} · ${GRAPHIC[s.visual.type] ?? s.visual.type}`);
   return [head, stateLine(b, o), "", ...stories, ...(b.note ? ["", `Notes: ${b.note}`] : [])].join("\n");
 }
 

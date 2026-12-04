@@ -21,9 +21,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { BULLETIN_TIMES, bulletinCaption, bulletinSpec, type BulletinStory, bulletinsToDraft, clockBn, draftStory, bulletinSlots } from "../src/lib/bulletin";
-import { pickBulletin } from "../src/lib/bulletin-pick";
+import { pickBulletin, type ToldStory, type UpdateVerdict, updateCandidates } from "../src/lib/bulletin-pick";
 import { bulletinStep, NEVER_FINISHED, REDRAFTS, stillWorthMaking } from "../src/lib/bulletin-queue";
-import { SCRIPT_MODEL, writeScript } from "../src/lib/bulletin-script";
+import { judgeUpdate, SCRIPT_MODEL, writeScript } from "../src/lib/bulletin-script";
 import { type Bulletin, bulletinForSlot, getBulletin, insertBulletin, listBulletins, updateBulletin } from "../src/lib/bulletin-store";
 import { findVoice, speak, VOICE_MODEL, VOICE_NAME } from "../src/lib/elevenlabs";
 import { graphFromEnv } from "../src/lib/facebook-graph";
@@ -88,13 +88,30 @@ async function plan(db: Db): Promise<void> {
     if (await bulletinForSlot(db, slot)) continue;
     if (recent.filter((b) => b.slot === slot && b.status === "rejected").length > REDRAFTS) continue;
     const board = await feed();
-    // No story twice in a day, and none of a rejected draft's: by id, by its reports and by its subject.
-    const told = recent.flatMap((b) => b.stories);
-    const exclude = new Set(told.map((s) => s.key));
+    // The stories bulletins of the last 20 hours told (or will tell): they come back only as updates, with something
+    // new since (bulletin-pick.ts followUp). A rejected draft's never come back; a skipped or failed one told nothing.
+    const told: ToldStory[] = recent
+      .filter((b) => !["skipped", "failed"].includes(b.status))
+      .flatMap((b) => b.stories.map((s) => ({ ...s, at: Date.parse(b.createdAt), final: b.status === "rejected" })));
     // The news of the time since the bulletin before this one was drafted.
     const before = bulletinSlots(at, times).filter((t) => t < at).pop() ?? at - 24 * 3600_000;
     const since = before - settings.bulletinLeadMinutes * 60_000;
-    const { picks, alternatives } = pickBulletin(pageStories(board.results.flatMap((r) => r.items), now), { now, count: settings.bulletinStories, exclude, since, told });
+    const ranked = pageStories(board.results.flatMap((r) => r.items), now);
+    // A told story still being reported comes back only if Claude reads a new development in the reports since.
+    const updates = new Map<string, UpdateVerdict>();
+    const judgeKey = env.ANTHROPIC_API_KEY?.trim();
+    if (judgeKey) {
+      for (const c of updateCandidates(ranked, told, { now })) {
+        try {
+          const j = await judgeUpdate(c, { apiKey: judgeKey, model: env.BULLETIN_MODEL?.trim() || SCRIPT_MODEL, workspaceId: env.ANTHROPIC_WORKSPACE_ID?.trim() || undefined });
+          say(`- told before, ${c.outlets} outlets since: ${c.story.lead.title} → ${j ? `update (${j.what || j.item.title})` : "nothing new"}`);
+          if (j) updates.set(c.story.id, j);
+        } catch (e) {
+          say(`- told before: ${c.story.lead.title} → not judged (${(e as Error).message})`);
+        }
+      }
+    }
+    const { picks, alternatives } = pickBulletin(ranked, { now, count: settings.bulletinStories, since, told, updates });
     if (picks.length < 3) {
       say(`- ${clockBn(at)}: too few fresh stories for a bulletin (${picks.length}); the next run tries again`);
       continue;

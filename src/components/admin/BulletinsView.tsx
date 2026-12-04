@@ -141,6 +141,7 @@ function StoryEditor({
         <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[13px] font-bold text-accent">{index + 1}</span>
         <div className="min-w-0 flex-1">
           <p className="text-[12px] font-semibold text-muted">
+            {story.update && <span className="mr-1.5 rounded-full bg-accent-soft px-2 py-0.5 text-accent">Update</span>}
             {SECTION.get(story.section) ?? story.section} · {story.source}
             {story.more ? ` +${story.more}` : ""}
           </p>

@@ -23,9 +23,9 @@ import {
   SECTION_COLORS,
 } from "../src/lib/bulletin";
 import { guard, stopBulletin, storiesOf } from "../src/lib/bulletin-admin";
-import { BULLETIN_FRESH_MS, pickBulletin } from "../src/lib/bulletin-pick";
+import { BULLETIN_FRESH_MS, MAX_UPDATES, pickBulletin, type ToldStory, updateCandidate, updateCandidates, type UpdateVerdict } from "../src/lib/bulletin-pick";
 import { bulletinStep, LATE_MS, MANUAL_STALE_MS, RENDER_LIMIT_MS, stillWorthMaking } from "../src/lib/bulletin-queue";
-import { articleText, figures, parseDraft, scaled, SCRIPT_WORDS, spelled, unsupportedFigures, visualOf, writeScript } from "../src/lib/bulletin-script";
+import { articleText, figures, judgeUpdate, parseDraft, scaled, SCRIPT_WORDS, spelled, unsupportedFigures, visualOf, writeScript } from "../src/lib/bulletin-script";
 import {
   approveBulletin,
   bulletinEditable,
@@ -261,10 +261,92 @@ test("the picker: the news since the last bulletin first, and nothing an earlier
   assert.ok(ids(pickBulletin(ranked, { now: NOW, count: 5, since }).picks).includes("n2"));
   // Told before: by one of its reports' links though its id has changed, and by its subject though every link is new.
   const told = [
-    { link: "https://example.com/elsewhere", headline: "অন্য খবর একটি", reports: [{ link: ranked[2].items[3].link }] },
-    { link: "https://example.com/other", headline: "স্টারশিপ ফিরল টাওয়ারে সফলভাবে" },
+    { link: "https://example.com/elsewhere", headline: "অন্য খবর একটি", reports: [{ link: ranked[2].items[3].link }], at: NOW },
+    { link: "https://example.com/other", headline: "স্টারশিপ ফিরল টাওয়ারে সফলভাবে", at: NOW },
   ];
   assert.deepEqual(ids(pickBulletin(ranked, { now: NOW, count: 5, since, told }).picks), ["n5", "n1", "n4", "old"]);
+});
+
+// A story told at 10:00 and still being reported: its reports before (four outlets) and those since, by title.
+function running(id: string, since: string[], category: NewsItem["category"] = "national", before = CLASH): Story {
+  const H = 3600_000;
+  return runningOf(id, before, since, category, H);
+}
+const CLASH = ["বান্দরবানে গোলাগুলিতে নিখোঁজ চার বিজিবি সদস্য", "বান্দরবানে কেএনএফের সঙ্গে গোলাগুলি, চার বিজিবি সদস্য নিখোঁজ", "গোলাগুলির পর নিখোঁজ বিজিবির চার সদস্য", "বান্দরবানে নিখোঁজ চার বিজিবি সদস্য"];
+function runningOf(id: string, before: string[], since: string[], category: NewsItem["category"], H: number): Story {
+  const mk = (title: string, i: number, ageMs: number) => ({ ...item(title, `${id}-o${i}`, `Outlet ${i}`, category), link: `https://example.com/${id}/${i}`, publishedAt: new Date(NOW - ageMs).toISOString() });
+  const items = [...before.map((t, i) => mk(t, i, 8 * H)), ...since.map((t, i) => mk(t, i + 10, H - i * 60_000))];
+  return { id: items[0].link, lead: items[0], items, outlets: new Set(items.map((x) => x.sourceId)).size, heat: items.length, latest: items[items.length - 1].publishedAt };
+}
+const TOLD_AT = NOW - 6 * 3600_000;
+const toldClash = (over: Partial<ToldStory> = {}): ToldStory => ({
+  key: "https://example.com/told-key",
+  link: "https://example.com/told-link",
+  headline: "বান্দরবানে গোলাগুলিতে নিখোঁজ চার বিজিবি সদস্য",
+  short: "বান্দরবানে নিখোঁজ চার বিজিবি সদস্য",
+  script: "বান্দরবানে কেএনএফের সঙ্গে গোলাগুলির পর বিজিবির চার সদস্য নিখোঁজ রয়েছেন। তাঁদের খোঁজে অভিযান চলছে।",
+  at: TOLD_AT,
+  ...over,
+});
+const RECOVERED = ["নিখোঁজ বিজিবি সদস্যদের তিনজনের মরদেহ উদ্ধার", "বান্দরবানে তিন বিজিবি সদস্যের মরদেহ উদ্ধার", "নিখোঁজ চার বিজিবির তিনজনের মরদেহ মিলেছে", "গোলাগুলিতে নিখোঁজ বিজিবি সদস্যদের মরদেহ উদ্ধার"];
+const RETOLD = ["বান্দরবানে চার বিজিবি সদস্য এখনও নিখোঁজ", "নিখোঁজ চার বিজিবি সদস্যের খোঁজে অভিযান চলছে", "বান্দরবানে গোলাগুলি: নিখোঁজ বিজিবির চার সদস্য", "চার বিজিবি সদস্য নিখোঁজ, অভিযান চলছে বান্দরবানে"];
+
+test("a told story is judged only when three outlets have reported it since its telling", () => {
+  const recovered = running("r", RECOVERED);
+  const c = updateCandidate(recovered, [toldClash()]);
+  assert.ok(c);
+  assert.equal(c.outlets, 4);
+  assert.equal(c.since, TOLD_AT);
+  assert.deepEqual(new Set(c.fresh.map((it) => it.title)), new Set(RECOVERED));
+  // Rewordings are candidates too: words can't tell them from news, the judge does.
+  assert.ok(updateCandidate(running("s", RETOLD), [toldClash()]));
+  assert.equal(updateCandidate(running("t", RECOVERED.slice(0, 2)), [toldClash()]), null);
+  assert.equal(updateCandidate(recovered, [toldClash({ at: NOW })]), null);
+  assert.equal(updateCandidate(recovered, [toldClash({ final: true })]), null);
+  assert.equal(updateCandidate(recovered, []), null);
+  // Matched by its subject though every link is new; an untold story isn't a candidate.
+  const fresh = story("n1", "রেমিট্যান্স বেড়েছে চার মাসে", "business", 5, 2 * 3600_000);
+  assert.deepEqual(updateCandidates([fresh, recovered], [toldClash()], { now: NOW }).map((x) => x.story.id), [recovered.id]);
+});
+
+test("the picker takes a judged update in its place, credits what is new, and no more than two", () => {
+  const since = NOW - 6 * 3600_000;
+  const ids = (list: PostChoice[]) => list.map((c) => c.story.id.split("/")[3]);
+  const recovered = running("r", RECOVERED);
+  const fresh = [story("n1", "রেমিট্যান্স বেড়েছে চার মাসে", "business", 5, 2 * 3600_000), story("n2", "টস জিতে ব্যাটিংয়ে বাংলাদেশ", "sports", 3, 3600_000)];
+  const newsItem = recovered.items.find((it) => it.title === RECOVERED[1])!;
+  const judged = new Map<string, UpdateVerdict>([[recovered.id, { item: newsItem, what: "তিনজনের মরদেহ উদ্ধার" }]]);
+  // Not judged new: left out, as any told story.
+  assert.deepEqual(ids(pickBulletin([recovered, ...fresh], { now: NOW, count: 5, since, told: [toldClash()] }).picks), ["n1", "n2"]);
+  const { picks } = pickBulletin([recovered, ...fresh], { now: NOW, count: 5, since, told: [toldClash()], updates: judged });
+  assert.deepEqual(ids(picks), ["n1", "r", "n2"]);
+  const update = picks[1];
+  assert.equal(update.item, newsItem);
+  assert.equal(update.followUpOf, new Date(TOLD_AT).toISOString());
+  assert.equal(update.told, toldClash().script);
+  const drafted = draftStory(update);
+  assert.deepEqual(drafted.update, { since: new Date(TOLD_AT).toISOString(), told: toldClash().script, what: "তিনজনের মরদেহ উদ্ধার" });
+  assert.equal(drafted.headline, RECOVERED[1]);
+  assert.equal(bulletinSpec(NOW, [drafted]).stories[0].update, true);
+  assert.equal("update" in draftStory(picks[0]), false);
+  // A rejected draft's story stays out, whatever the judge says.
+  assert.deepEqual(ids(pickBulletin([recovered, ...fresh], { now: NOW, count: 5, since, told: [toldClash({ final: true })], updates: judged }).picks), ["n1", "n2"]);
+  // Three updates: two go in, the third waits among the runners-up.
+  const others: [NewsItem["category"], string[], string[]][] = [
+    ["politics", ["সংসদ অধিবেশন মুলতবি ঘোষণা", "হট্টগোলে সংসদ অধিবেশন মুলতবি", "সংসদের অধিবেশন মুলতবি স্পিকারের", "মুলতবি হলো সংসদ অধিবেশন"], ["স্পিকারের পদত্যাগ দাবিতে বিরোধী দলের ওয়াকআউট", "বিরোধী দলের ওয়াকআউট, স্পিকারের পদত্যাগ দাবি", "স্পিকারের পদত্যাগ চেয়ে বিরোধী দলের ওয়াকআউট"]],
+    ["international", ["জর্ডানে হামলায় দুই মার্কিন সেনা নিহত", "জর্ডানে মার্কিন ঘাঁটিতে হামলা, নিহত দুই সেনা", "দুই মার্কিন সেনা নিহত জর্ডানে", "জর্ডানে হামলা: মার্কিন সেনা নিহত"], ["পাল্টা বিমান হামলা চালাল যুক্তরাষ্ট্র", "যুক্তরাষ্ট্রের পাল্টা বিমান হামলা", "পাল্টা বিমান হামলার ঘোষণা যুক্তরাষ্ট্রের"]],
+  ];
+  const three = [
+    { story: recovered, told: toldClash() },
+    ...others.map(([c, before, after], i) => {
+      const s = runningOf(`u${i}`, before, after, c, 3600_000);
+      return { story: s, told: toldClash({ key: s.id, link: s.items[0].link, headline: before[0], short: before[1], script: `${before[2]}।` }) };
+    }),
+  ];
+  const all = new Map(three.map((x) => [x.story.id, { item: x.story.items[x.story.items.length - 1] }]));
+  const many = pickBulletin([...three.map((x) => x.story), ...fresh], { now: NOW, count: 5, since, told: three.map((x) => x.told), updates: all });
+  assert.equal(many.picks.filter((c) => c.followUpOf).length, MAX_UPDATES);
+  assert.equal(many.alternatives.filter((c) => c.followUpOf).length, 1);
 });
 
 // ---------- the script writer and the voice, against stand-in services ----------
@@ -362,6 +444,31 @@ async function scripts() {
     const messages = seen[0].body.messages as { content: string }[];
     assert.ok(messages[0].content.includes("১ হাজার ১৪৬ কোটি ডলারের"));
     assert.ok(messages[0].content.includes(story.headline));
+  });
+
+  await test("Claude judges whether a told story has news since, from the headlines against what was said", async () => {
+    const c = updateCandidate(running("r", RECOVERED), [toldClash()])!;
+    const seen: Parameters<typeof services>[1] = [];
+    const yes = await judgeUpdate(c, { apiKey: "k", fetchImpl: services({ new: true, pick: 2, what: "তিনজনের মরদেহ উদ্ধার" }, seen) });
+    assert.ok(yes);
+    assert.equal(yes.what, "তিনজনের মরদেহ উদ্ধার");
+    assert.equal(yes.item, c.fresh[1]);
+    const asked = (seen[0].body.messages as { content: string }[])[0].content;
+    assert.ok(asked.includes(toldClash().script!));
+    for (const t of RECOVERED) assert.ok(asked.includes(t));
+    assert.match(String(seen[0].body.system), /not the same facts in other words/);
+    assert.equal(await judgeUpdate(c, { apiKey: "k", fetchImpl: services({ new: false, pick: 0, what: "" }) }), null);
+    assert.equal(await judgeUpdate(c, { apiKey: "k", fetchImpl: services("I think so") }), null);
+    // A pick out of range: the newest report.
+    assert.equal((await judgeUpdate(c, { apiKey: "k", fetchImpl: services({ new: true, pick: 40, what: "" }) }))?.item, c.fresh[0]);
+  });
+
+  await test("an update's script is asked for what is new since the earlier bulletin", async () => {
+    const seen: Parameters<typeof services>[1] = [];
+    await writeScript({ ...story, update: { since: "2026-11-15T04:00:00.000Z", told: "আগের বুলেটিনের কথা।", what: "নতুন ঘটনা" } }, { apiKey: "k", fetchImpl: services(GOOD, seen) });
+    const messages = seen[0].body.messages as { content: string }[];
+    assert.match(messages[0].content, /earlier bulletin today, which said: «আগের বুলেটিনের কথা।»\. What is new since: নতুন ঘটনা\./);
+    assert.ok(!(seen.length && (await writeScript(story, { apiKey: "k", fetchImpl: services(GOOD, seen) })) && (seen[1].body.messages as { content: string }[])[0].content.includes("earlier bulletin")));
   });
 
   await test("the story is kept as it was when the script can't be trusted", async () => {

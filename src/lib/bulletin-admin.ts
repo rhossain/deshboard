@@ -34,6 +34,14 @@ const SECTIONS = new Set<string>(CATEGORIES.map((c) => c.id));
  * The stories of a request, as stored: every text trimmed and capped, the section one of the board's, the graphic one
  * the renderer draws, and nothing a browser has no business setting (voice clips, word times).
  */
+/** A story's update mark, as the run set it (bulletin-pick.ts followUp), kept through an edit. */
+function updateOf(raw: unknown): { update: { since: string; told: string } } | null {
+  const u = (raw ?? null) as Record<string, unknown> | null;
+  const since = typeof u?.since === "string" && !Number.isNaN(Date.parse(u.since)) ? u.since : "";
+  const what = text(u?.what, 120);
+  return since ? { update: { since, told: text(u?.told, MAX_SCRIPT_CHARS * 2), ...(what ? { what } : {}) } } : null;
+}
+
 export function storiesOf(raw: unknown): BulletinStory[] {
   if (!Array.isArray(raw)) throw new ActionError(400, "the bulletin's stories are missing");
   if (raw.length > MAX_STORIES) throw new ActionError(400, `a bulletin holds ${MAX_STORIES} stories at most`);
@@ -60,6 +68,7 @@ export function storiesOf(raw: unknown): BulletinStory[] {
       script: text(o.script, MAX_SCRIPT_CHARS),
       visual,
       ...(reports.length ? { reports } : {}),
+      ...(updateOf(o.update) ?? {}),
     };
   });
 }

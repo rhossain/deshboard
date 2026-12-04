@@ -100,6 +100,11 @@ export interface BulletinStory {
   audio?: string;
   /** Each word's start and end in the clip (seconds), from the voice service; the captions follow them. */
   words?: [number, number][];
+  /**
+   * An update of a story an earlier bulletin told (bulletin-pick.ts followUp): when that bulletin picked it, and what
+   * it said, so the script tells what is new. The video marks it "আপডেট".
+   */
+  update?: { since: string; told: string; what?: string };
 }
 
 /** What scripts/render-bulletin.mjs reads. */
@@ -120,6 +125,7 @@ export interface BulletinSpec {
     visual: BulletinVisual;
     audio?: string;
     words?: [number, number][];
+    update?: boolean;
   }[];
 }
 
@@ -215,7 +221,7 @@ const sentence = (text: string) => (/[।?!]$/.test(text.trim()) ? text.trim() :
  * A story as the picker drafts it, before anyone (or the script writer) has read the article: the script is the
  * headline as it stands and the graphic lists the outlets carrying it, both of which are true without reading further.
  */
-export function draftStory({ story, item, outlets }: PostChoice): BulletinStory {
+export function draftStory({ story, item, outlets, followUpOf, told, what }: PostChoice & { told?: string; what?: string }): BulletinStory {
   const names: string[] = [];
   const reports: NonNullable<BulletinStory["reports"]> = [];
   for (const it of [item, ...story.items]) {
@@ -236,6 +242,7 @@ export function draftStory({ story, item, outlets }: PostChoice): BulletinStory 
     script: sentence(item.title),
     visual: { type: "points", title: "যেসব সংবাদমাধ্যমে", items: names.slice(0, 3) },
     ...(reports.length ? { reports } : {}),
+    ...(followUpOf ? { update: { since: followUpOf, told: told ?? "", ...(what ? { what } : {}) } } : {}),
   };
 }
 
@@ -281,6 +288,7 @@ export function bulletinSpec(at: number, stories: BulletinStory[], options: { ti
       visual: s.visual,
       ...(s.audio ? { audio: s.audio } : {}),
       ...(s.audio && s.words?.length ? { words: s.words } : {}),
+      ...(s.update ? { update: true } : {}),
     })),
   };
 }

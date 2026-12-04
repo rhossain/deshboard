@@ -9,6 +9,8 @@
  */
 import { load } from "cheerio";
 import { type BulletinStory, type BulletinVisual, MAX_SCRIPT_CHARS, visualOf } from "./bulletin";
+import type { UpdateCandidate } from "./bulletin-pick";
+import type { NewsItem } from "./types";
 
 export { visualOf };
 import { USER_AGENT } from "./fetchers/http";
@@ -101,7 +103,51 @@ Rules:
 Reply with one JSON object and nothing else: {"script": "...", "short": "...", "visual": {...}}`;
 
 const userMessage = (story: BulletinStory, article: string) =>
-  `Headline: ${story.headline}\nOutlet: ${story.source}\n\nArticle:\n${article}`;
+  `Headline: ${story.headline}\nOutlet: ${story.source}\n\nArticle:\n${article}` +
+  (story.update
+    ? `\n\nThis story was in an earlier bulletin today${story.update.told ? `, which said: «${story.update.told}»` : ""}.${story.update.what ? ` What is new since: ${story.update.what}.` : ""} This is its update: the script's first sentence is what is new in this article since then. Don't repeat what was said before, except a few words of it where the new fact needs them to be understood. The graphic shows the new fact too.`
+    : "");
+
+const JUDGE = `You decide whether a news story has a new development since a news bulletin told it.
+
+You are given what the bulletin said, and the headlines outlets have published on the story since. A new development is a new fact or event: someone arrested, charged, freed or sentenced; deaths, injuries or another figure changed; a body found; a decision, order or verdict announced; a resignation; a strike called or called off; an official response; a match result. It is not the same facts in other words, another outlet's version of them, a synonym, background, analysis or a question in a headline.
+
+Judge from the headlines only; add nothing from your own knowledge. When unsure, it is not new.
+
+Reply with one JSON object and nothing else: {"new": true or false, "pick": the number of the headline that best reports the new development, "what": "the new development in Bangla, at most 10 words"}. With "new": false, "pick" is 0 and "what" is "".`;
+
+/** The judge's reading of a told story: the new report and what is new, or null when it found nothing new. */
+export interface UpdateJudgement {
+  item: NewsItem;
+  what: string;
+}
+
+/**
+ * Whether a told story (bulletin-pick.ts updateCandidate) has a new development in the reports since its telling,
+ * as Claude reads their headlines against what the bulletin said. Not new when the reply isn't the JSON asked for;
+ * the API's errors are thrown, for the run to note.
+ */
+export async function judgeUpdate(candidate: UpdateCandidate, options: ScriptOptions): Promise<UpdateJudgement | null> {
+  const last = candidate.tellings.reduce((a, t) => ((t.at ?? 0) >= (a.at ?? 0) ? t : a));
+  const seen = new Set<string>();
+  const fresh = candidate.fresh.filter((it) => !seen.has(it.title.trim()) && seen.add(it.title.trim())).slice(0, JUDGE_HEADLINES);
+  const told = [`Headline: ${last.headline}`, ...(last.script ? [`Said: ${last.script}`] : [])].join("\n");
+  const list = fresh.map((it, i) => `${i + 1}. ${it.title} (${it.sourceName ?? it.sourceId})`).join("\n");
+  const reply = await claude(JUDGE, [{ role: "user", content: `The bulletin said:\n${told}\n\nHeadlines since:\n${list}` }], 200, options);
+  let parsed: { new?: unknown; pick?: unknown; what?: unknown };
+  try {
+    parsed = JSON.parse(reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1)) as typeof parsed;
+  } catch {
+    return null;
+  }
+  if (parsed.new !== true) return null;
+  const pick = Number(parsed.pick);
+  const item = Number.isInteger(pick) && pick >= 1 && pick <= fresh.length ? fresh[pick - 1] : fresh[0];
+  return { item, what: str(parsed.what, 120) };
+}
+
+/** Headlines since a telling that the judge reads, at most: the newest. */
+const JUDGE_HEADLINES = 12;
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
@@ -195,7 +241,10 @@ const wordsIn = (text: string) => text.trim().split(/\s+/).length;
 
 type Turn = { role: "user" | "assistant"; content: string };
 
-async function ask(story: BulletinStory, article: string, { apiKey, model = SCRIPT_MODEL, workspaceId, fetchImpl = fetch }: ScriptOptions, more: Turn[] = []): Promise<string> {
+const ask = (story: BulletinStory, article: string, options: ScriptOptions, more: Turn[] = []) =>
+  claude(SYSTEM, [{ role: "user", content: userMessage(story, article) }, ...more], 700, options);
+
+async function claude(system: string, messages: Turn[], maxTokens: number, { apiKey, model = SCRIPT_MODEL, workspaceId, fetchImpl = fetch }: ScriptOptions): Promise<string> {
   const res = await fetchImpl(API, {
     method: "POST",
     headers: {
@@ -204,7 +253,7 @@ async function ask(story: BulletinStory, article: string, { apiKey, model = SCRI
       "content-type": "application/json",
       ...(workspaceId ? { "anthropic-workspace-id": workspaceId } : {}),
     },
-    body: JSON.stringify({ model, max_tokens: 700, system: SYSTEM, messages: [{ role: "user", content: userMessage(story, article) }, ...more] }),
+    body: JSON.stringify({ model, max_tokens: maxTokens, system, messages }),
     signal: AbortSignal.timeout(60_000),
   });
   const body = (await res.json().catch(() => null)) as { content?: { type: string; text?: string }[]; error?: { message?: string } } | null;

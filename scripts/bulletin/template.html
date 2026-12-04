@@ -187,6 +187,8 @@ function drawVisual(o,t){
  }
 }
 let open,run,close,storyEls;
+// A story's section label, and "আপডেট" after it when it updates one an earlier bulletin told.
+const sectionOf=s=>s.update?`${s.section} · আপডেট`:s.section;
 // The cover: what the bulletin is, when, and its first headlines. It is the video's first frame, held for the first
 // half second and then lifted away, and the same picture is sent to Facebook as the thumbnail.
 const COVER_HOLD=.45,COVER_OUT=.35;
@@ -211,7 +213,7 @@ function buildCover(){
   <div class="ctime" style="font-size:${tpx}px">${esc(SPEC.slotLabel)}</div>
   <div class="cdate" style="top:${dateTop}px">${esc(SPEC.dateLine)}</div>
   <div class="cbar" style="top:${barTop}px"></div>
-  <div class="cpill" style="top:${pillTop}px;background:${lead.color}">${esc(lead.section)}</div>
+  <div class="cpill" style="top:${pillTop}px;background:${lead.color}">${esc(sectionOf(lead))}</div>
   <div class="clead" style="top:${leadTop}px;font-size:${fit.px}px;line-height:${lh}px">${fit.lines.map(l=>`<div>${esc(l)}</div>`).join('')}</div>
   ${rest.slice(0,room).map((s,i)=>`<div class="cmore" style="top:${moreTop+i*92}px"><i style="background:${s.color}">${bn(i+2)}</i><span>${esc(s.short||s.headline)}</span></div>`).join('')}
   <div class="cplay"><svg width="112" height="112" viewBox="0 0 112 112"><circle cx="56" cy="56" r="56" fill="#5ccaa0"/><path d="M46 34v44l36-22z" fill="#0b0d0f"/></svg>${bn(STORIES.length)}টি খবর · এক মিনিটে</div>
@@ -232,7 +234,7 @@ function build(){
  buildCover();
  const n=STORIES.length,step=Math.min(246,1290/n),rh=Math.min(216,step-26);
  run=mk(`<div class="rtitle">এই বুলেটিনে</div><div class="rsub">${bn(n)}টি খবর · এক মিনিটে</div>`+
-  STORIES.map((s,i)=>`<div class="row" style="top:${470+i*step}px;height:${rh}px"><div class="bar" style="background:${s.color}"></div><div class="n" style="background:${s.color};top:${(rh-100)/2}px">${bn(i+1)}</div><div class="s" style="color:${s.color};top:${rh/2-78}px">${esc(s.section)}</div><div class="h" style="top:${rh/2-32}px">${esc(s.short||s.headline)}</div></div>`).join(''));
+  STORIES.map((s,i)=>`<div class="row" style="top:${470+i*step}px;height:${rh}px"><div class="bar" style="background:${s.color}"></div><div class="n" style="background:${s.color};top:${(rh-100)/2}px">${bn(i+1)}</div><div class="s" style="color:${s.color};top:${rh/2-78}px">${esc(sectionOf(s))}</div><div class="h" style="top:${rh/2-32}px">${esc(s.short||s.headline)}</div></div>`).join(''));
  storyEls=STORIES.map((s,i)=>{
   // Captions: up to four words at a time, and never more than fit on the line. The line's size is settled here,
   // once per group of words, so it cannot change from frame to frame while the group is on screen.
@@ -243,7 +245,7 @@ function build(){
    if(b.length<4&&capWidth([...b,...l])<=CAP_MAX){chunks.pop();b.push(...l)}}
   const sizes=chunks.map(c=>{const w=capWidth(c);return w>CAP_MAX?Math.floor(CAP_PX*CAP_MAX/w):CAP_PX});
   const w=wrap(s.headline),lh=Math.round(w.px*1.4);
-  const el=mk(`<div class="meta"><div class="num" style="color:${s.color}">${bn(String(i+1).padStart(2,'0'))}<small> / ${bn(String(n).padStart(2,'0'))}</small></div><div class="pill" style="background:${s.color}">${esc(s.section)}</div></div>
+  const el=mk(`<div class="meta"><div class="num" style="color:${s.color}">${bn(String(i+1).padStart(2,'0'))}<small> / ${bn(String(n).padStart(2,'0'))}</small></div><div class="pill" style="background:${s.color}">${esc(sectionOf(s))}</div></div>
    <div class="card">${visual(s.visual,s.color)}</div>
    <div class="hl" style="font-size:${w.px}px;line-height:${lh}px">${w.lines.map(l=>`<div style="height:${lh}px"><span>${esc(l)}</span></div>`).join('')}</div>
    <div class="src" style="top:${1016+w.lines.length*lh+26}px"><i style="background:${s.color}"></i>সূত্র: <b>${esc(s.source)}</b>${s.more>0?` · আরও ${bn(s.more)}টি সংবাদমাধ্যমে`:''}</div>
