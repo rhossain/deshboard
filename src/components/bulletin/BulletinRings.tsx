@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * The day's video bulletins as round story rings (docs/bulletin.md), in the row with the news views: one ring per
- * bulletin from the last day and a half, newest first, its cover inside and its time under it, then "সব" for
- * /bulletin/. The ring is the accent colour until that bulletin has been opened on this device, then a plain line,
+ * The day's video bulletins as story rings (docs/bulletin.md), in the row with the news views: one pill per bulletin
+ * from the last day and a half, newest first, its cover in a ring and its time beside it, then "সব বুলেটিন" for
+ * /bulletin/. The pills are the same 40 px as My news and Filters, so the row reads as one toolbar. The ring is the accent colour until that bulletin has been opened on this device, then a plain line,
  * the way a phone's stories row reads. A tap plays it full screen (BulletinPlayer), where a swipe goes on to the
  * next. Nothing at all while there is none.
  *
@@ -13,7 +13,7 @@
  * Which ones were opened is kept in localStorage under `bartaboard:bulletins-seen` (ids, the last 30): a preference
  * of this device's, no cookie, and nothing leaves it.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BULLETINS_FILE, BULLETINS_PATH, type BulletinsFile, type SiteBulletin } from "@/lib/bulletin-site";
 import { useLocale } from "../locale";
 import { BulletinPlayer } from "./BulletinPlayer";
@@ -41,20 +41,45 @@ function writeSeen(ids: string[]) {
   }
 }
 
-/** One ring: the accent colour while unseen, the line colour once seen. */
-function Ring({ seen, children }: { seen: boolean; children: React.ReactNode }) {
+/** The cover in a ring: the accent colour while unseen, the line colour once seen. 32 px with the ring, inside a 40 px pill. */
+function Ring({ src, seen }: { src: string; seen: boolean }) {
   return (
-    <span className={`block rounded-full p-[2px] ${seen ? "bg-line" : "bg-accent"}`}>
-      <span className="block rounded-full bg-background p-[2px]">{children}</span>
+    <span className={`block shrink-0 rounded-full p-[2px] ${seen ? "bg-line" : "bg-accent"}`}>
+      <span className="block rounded-full bg-surface p-px">
+        {/* eslint-disable-next-line @next/next/no-img-element -- a static site: the cover is served as it is */}
+        <img src={src} alt="" loading="lazy" className="block h-[26px] w-[26px] rounded-full bg-black object-cover object-[50%_22%]" />
+      </span>
     </span>
   );
 }
+
+/** The pill every item here is, the same 40 px as My news and Filters beside it. */
+const PILL =
+  "inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-line bg-surface text-sm font-medium outline-none transition hover:border-accent focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.97]";
 
 export function BulletinRings({ now }: { now: number }) {
   const locale = useLocale();
   const [list, setList] = useState<SiteBulletin[] | null>(null);
   const [seen, setSeen] = useState<string[]>([]);
   const [open, setOpen] = useState<number | null>(null);
+  // Whether more pills are hidden past the right edge: the edge then fades, so the cut reads as "more this way".
+  const [more, setMore] = useState(false);
+  const scroller = useRef<HTMLUListElement>(null);
+  const shown = !!list?.length;
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const check = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    el.addEventListener("scroll", check, { passive: true });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("scroll", check);
+    };
+  }, [shown]);
 
   useEffect(() => {
     let live = true;
@@ -84,57 +109,43 @@ export function BulletinRings({ now }: { now: number }) {
     setOpen(i);
   };
 
-  const label = "w-[60px] truncate text-center text-[11px] font-semibold leading-tight";
-
   return (
     <nav aria-label={locale === "bn" ? "ভিডিও বুলেটিন" : "Video bulletins"} className="min-w-0">
       {/* The padding gives a focus ring room inside the scrolling row, and the negative margin takes it back. */}
-      <ul className="-m-1 flex items-start gap-1 overflow-x-auto p-1 [scrollbar-width:none]" lang="bn">
+      <ul
+        ref={scroller}
+        className={`-m-1 flex items-center gap-2 overflow-x-auto p-1 [scrollbar-width:none] ${
+          more ? "[mask-image:linear-gradient(to_right,black_calc(100%-40px),transparent)]" : ""
+        }`}
+        lang="bn"
+      >
         {recent.map((b, i) => {
           const watched = seen.includes(b.id);
           return (
-            <li key={b.id} className="shrink-0">
+            <li key={b.id} className="flex shrink-0">
               <button
                 type="button"
                 onClick={() => play(i)}
-                className="group flex flex-col items-center gap-1 rounded-xl px-1 outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className={`${PILL} pl-1 pr-3.5 ${watched ? "text-muted" : "text-foreground"}`}
                 aria-label={`${locale === "bn" ? "ভিডিও বুলেটিন" : "Video bulletin"}, ${b.label}${
                   watched ? "" : locale === "bn" ? ", দেখা হয়নি" : ", not watched"
                 }`}
               >
-                <span className="relative">
-                  <Ring seen={watched}>
-                    {/* eslint-disable-next-line @next/next/no-img-element -- a static site: the cover is served as it is */}
-                    <img
-                      src={b.cover}
-                      alt=""
-                      loading="lazy"
-                      className="h-11 w-11 rounded-full bg-black object-cover object-[50%_22%] transition group-hover:scale-[1.04]"
-                    />
-                  </Ring>
-                  <span className="absolute -bottom-0.5 -right-0.5 flex h-[18px] w-[18px] items-center justify-center rounded-full border-2 border-background bg-accent text-accent-ink">
-                    <svg viewBox="0 0 24 24" className="ml-px h-2.5 w-2.5" fill="currentColor" aria-hidden="true">
-                      <path d="M8 5v14l11-7z" />
-                    </svg>
-                  </span>
-                </span>
-                <span className={`${label} ${watched ? "text-muted" : "text-foreground"}`}>{b.label}</span>
+                <Ring src={b.cover} seen={watched} />
+                <svg viewBox="0 0 24 24" className={`-mr-1 h-3 w-3 shrink-0 ${watched ? "" : "text-accent"}`} fill="currentColor" aria-hidden="true">
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+                <span className="whitespace-nowrap">{b.label}</span>
               </button>
             </li>
           );
         })}
-        <li className="shrink-0">
-          <a
-            href={BULLETINS_PATH}
-            className="group flex flex-col items-center gap-1 rounded-xl px-1 outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            aria-label={locale === "bn" ? "সব ভিডিও বুলেটিন" : "All video bulletins"}
-          >
-            <span className="flex h-[52px] w-[52px] items-center justify-center rounded-full border border-dashed border-line text-muted transition group-hover:border-accent group-hover:text-accent">
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </span>
-            <span className={`${label} text-muted group-hover:text-accent`}>সব</span>
+        <li className="flex shrink-0">
+          <a href={BULLETINS_PATH} className={`${PILL} px-3.5 text-muted hover:text-accent`}>
+            <span className="whitespace-nowrap">{locale === "bn" ? "সব বুলেটিন" : "All bulletins"}</span>
+            <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 rtl:rotate-180" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
           </a>
         </li>
       </ul>

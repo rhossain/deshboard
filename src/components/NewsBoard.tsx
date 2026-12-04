@@ -1363,17 +1363,18 @@ export function NewsBoard({
             {/* Focusable from script only: where focus goes when what had it is gone (see Tour). */}
             <main tabIndex={-1} className="mx-auto max-w-7xl px-4 pt-4 outline-none sm:px-6 sm:pt-6">
               {/* News's views on the left, My news on the right; on larger screens, Filters too (also in Saved). Videos has neither.
-                  The day's video bulletins sit between them as story rings on a wide screen, and on a line of their own
-                  under them on a narrower one (not while searching or filtering). */}
+                  The day's video bulletins sit between them as story rings from 1280 px, and on a line of their own
+                  under them on a narrower screen, where they would not fit (not while searching or filtering). */}
               {view !== "videos" && (
-                <div className={`mb-4 flex-wrap items-center gap-x-3 gap-y-2 sm:mb-5 ${sectionOf(view) === "news" ? "flex" : "hidden md:flex"}`}>
+                <div className={`mb-4 flex-wrap items-center gap-x-3 gap-y-3 sm:mb-5 ${sectionOf(view) === "news" ? "flex" : "hidden md:flex"}`}>
                   {sectionOf(view) === "news" && (
                     <div className="min-w-0 flex-1 sm:flex-none" data-tour="views">
                       <Segmented label={t.newsView} value={view} onChange={changeView} options={newsViews(t)} full />
                     </div>
                   )}
                   {hasData && !filtering && sectionOf(view) === "news" && (
-                    <div className="order-last w-full lg:order-none lg:w-auto lg:min-w-0 lg:flex-1">
+                    <div className="order-last flex w-full min-w-0 items-center xl:order-none xl:w-auto xl:flex-1">
+                      <span className="mr-3 hidden h-6 w-px shrink-0 bg-line xl:block" aria-hidden="true" />
                       <BulletinRings now={now} />
                     </div>
                   )}
