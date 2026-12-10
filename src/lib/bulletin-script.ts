@@ -108,11 +108,11 @@ const userMessage = (story: BulletinStory, article: string) =>
     ? `\n\nThis story was in an earlier bulletin today${story.update.told ? `, which said: «${story.update.told}»` : ""}.${story.update.what ? ` What is new since: ${story.update.what}.` : ""} This is its update: the script's first sentence is what is new in this article since then. Don't repeat what was said before, except a few words of it where the new fact needs them to be understood. The graphic shows the new fact too.`
     : "");
 
-const JUDGE = `You decide whether a news story has a new development since a news bulletin told it.
+const JUDGE = `You decide whether a news story has a new development since a news bulletin or a news post told it.
 
-You are given what the bulletin said, and the headlines outlets have published on the story since. A new development is a new fact or event: someone arrested, charged, freed or sentenced; deaths, injuries or another figure changed; a body found; a decision, order or verdict announced; a resignation; a strike called or called off; an official response; a match result. It is not the same facts in other words, another outlet's version of them, a synonym, background, analysis or a question in a headline.
+You are given what was told before, and the headlines outlets have published on the story since. A new development is a new fact or event: someone arrested, charged, freed or sentenced; deaths, injuries or another figure changed; a body found; a decision, order or verdict announced; a resignation; a strike called or called off; an official response; a match result. It is not the same facts in other words, another outlet's version of them, a synonym, background, analysis or a question in a headline.
 
-First see that the headlines are about the story the bulletin told at all. They were matched to it by their words, and words mislead: another person arrested, another district's toll, another party's rally are different stories, however many words they share. If the headlines are about a different event, reply {"same": false} and nothing else.
+First see that the headlines are about the story told before at all. They were matched to it by their words, and words mislead: another person arrested, another district's toll, another party's rally are different stories, however many words they share. If the headlines are about a different event, reply {"same": false} and nothing else.
 
 Judge from the headlines only; add nothing from your own knowledge. When unsure, it is not new.
 
@@ -137,22 +137,47 @@ export interface UpdateJudgement {
  */
 export async function judgeUpdate(candidate: UpdateCandidate, options: ScriptOptions): Promise<UpdateJudgement | null> {
   const last = candidate.tellings.reduce((a, t) => ((t.at ?? 0) >= (a.at ?? 0) ? t : a));
-  const seen = new Set<string>();
-  const fresh = candidate.fresh.filter((it) => !seen.has(it.title.trim()) && seen.add(it.title.trim())).slice(0, JUDGE_HEADLINES);
   const told = [`Headline: ${last.headline}`, ...(last.script ? [`Said: ${last.script}`] : [])].join("\n");
-  const list = fresh.map((it, i) => `${i + 1}. ${it.title} (${it.sourceName ?? it.sourceId})`).join("\n");
-  const reply = await claude(JUDGE, [{ role: "user", content: `The bulletin said:\n${told}\n\nHeadlines since:\n${list}` }], 200, options);
+  const fresh = distinctTitles(candidate.fresh, (it) => it.title);
+  const found = await judgeSince(told, fresh.map((it) => ({ title: it.title, source: it.sourceName ?? it.sourceId })), options);
+  if (found.verdict === "different") return { item: fresh[0], what: "", different: true };
+  if (found.verdict !== "new") return null;
+  return { item: fresh[found.pick], what: found.what };
+}
+
+/** The reports the judge reads: one of each title, the first JUDGE_HEADLINES (the newest, as they are given). */
+export function distinctTitles<T>(reports: T[], title: (r: T) => string): T[] {
+  const seen = new Set<string>();
+  return reports.filter((r) => !seen.has(title(r).trim()) && seen.add(title(r).trim())).slice(0, JUDGE_HEADLINES);
+}
+
+/** What the judge found in the headlines since a telling: `pick` is the index of the one that reports the news. */
+export interface SinceVerdict {
+  verdict: "new" | "none" | "different";
+  pick: number;
+  what: string;
+}
+
+/**
+ * The judge itself, for a bulletin's told stories (judgeUpdate) and the Page's posted ones (follow-up-judge.ts) alike:
+ * what was told, against the headlines since (distinctTitles of them). "none" when the reply isn't the JSON asked
+ * for; the API's errors are thrown.
+ */
+export async function judgeSince(told: string, headlines: { title: string; source: string }[], options: ScriptOptions): Promise<SinceVerdict> {
+  const none: SinceVerdict = { verdict: "none", pick: 0, what: "" };
+  if (!headlines.length) return none;
+  const list = headlines.map((h, i) => `${i + 1}. ${h.title} (${h.source})`).join("\n");
+  const reply = await claude(JUDGE, [{ role: "user", content: `Told before:\n${told}\n\nHeadlines since:\n${list}` }], 200, options);
   let parsed: { same?: unknown; new?: unknown; pick?: unknown; what?: unknown };
   try {
     parsed = JSON.parse(reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1)) as typeof parsed;
   } catch {
-    return null;
+    return none;
   }
-  if (parsed.same === false) return { item: fresh[0], what: "", different: true };
-  if (parsed.new !== true) return null;
+  if (parsed.same === false) return { ...none, verdict: "different" };
+  if (parsed.new !== true) return none;
   const pick = Number(parsed.pick);
-  const item = Number.isInteger(pick) && pick >= 1 && pick <= fresh.length ? fresh[pick - 1] : fresh[0];
-  return { item, what: str(parsed.what, 120) };
+  return { verdict: "new", pick: Number.isInteger(pick) && pick >= 1 && pick <= headlines.length ? pick - 1 : 0, what: str(parsed.what, 120) };
 }
 
 /** Headlines since a telling that the judge reads, at most: the newest. */

@@ -27,6 +27,7 @@ import {
 import { guard, stopBulletin, storiesOf } from "../src/lib/bulletin-admin";
 import { BULLETIN_FRESH_MS, MAX_UPDATES, pickBulletin, type ToldStory, updateCandidate, updateCandidates, type UpdateVerdict } from "../src/lib/bulletin-pick";
 import { bulletinStep, LATE_MS, MANUAL_STALE_MS, RENDER_LIMIT_MS, stillWorthMaking } from "../src/lib/bulletin-queue";
+import { followUpJudge, ruleOnPicks } from "../src/lib/follow-up-judge";
 import { articleText, figures, judgeUpdate, parseDraft, scaled, SCRIPT_WORDS, spelled, unsupportedFigures, visualOf, writeScript } from "../src/lib/bulletin-script";
 import {
   approveBulletin,
@@ -577,6 +578,33 @@ async function scripts() {
     // The words matched, the events don't: another story, not an update.
     assert.equal((await judgeUpdate(c, { apiKey: "k", fetchImpl: services({ same: false }) }))?.different, true);
     assert.match(String(seen[0].body.system), /different event/);
+  });
+
+  await test("the Page's follow-ups are ruled on once, by the story and its reports since", async () => {
+    const seen: Parameters<typeof services>[1] = [];
+    const c = { id: "s1", earlier: ["সংঘর্ষে দুইজন নিহত"], since: [{ key: "k2", title: "সংঘর্ষে আহত আরও ১০", source: "ক" }, { key: "k1", title: "নিখোঁজ তিনজনের মরদেহ উদ্ধার", source: "খ" }] };
+    assert.equal(followUpJudge({}), null, "no key, no judge");
+    const judge = followUpJudge({ ANTHROPIC_API_KEY: "k" }, undefined, services({ same: true, new: true, pick: 2, what: "তিনজনের মরদেহ উদ্ধার" }, seen))!;
+    const lines: string[] = [];
+    await ruleOnPicks(judge, () => [c], (x) => x, (l) => lines.push(l));
+    assert.equal(judge.options.rulings.get("s1"), "new");
+    assert.equal(judge.options.updates.get("s1"), "k1", "the report of the news");
+    assert.match(lines[0], /update \(তিনজনের মরদেহ উদ্ধার\)/);
+    const asked = (seen[0].body.messages as { content: string }[])[0].content;
+    assert.ok(asked.includes("সংঘর্ষে দুইজন নিহত") && asked.includes("নিখোঁজ তিনজনের মরদেহ উদ্ধার"));
+    await judge.rule([c]);
+    assert.equal(seen.length, 1, "asked once");
+    // The same news again, and another story altogether.
+    const none = followUpJudge({ ANTHROPIC_API_KEY: "k" }, undefined, services({ same: true, new: false, pick: 0, what: "" }))!;
+    await none.rule([c]);
+    assert.equal(none.options.rulings.get("s1"), "none");
+    const other = followUpJudge({ ANTHROPIC_API_KEY: "k" }, undefined, services({ same: false }))!;
+    await other.rule([c]);
+    assert.equal(other.options.rulings.get("s1"), "different");
+    // Nothing left of what was posted to read against: not ruled on, and the pick isn't made again and again.
+    const blind = followUpJudge({ ANTHROPIC_API_KEY: "k" }, undefined, services({ same: true, new: true, pick: 1, what: "" }))!;
+    await ruleOnPicks(blind, () => [{ ...c, earlier: [] }], (x) => x, () => {});
+    assert.equal(blind.options.rulings.size, 0);
   });
 
   await test("an update's script is asked for what is new since the earlier bulletin", async () => {

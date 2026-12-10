@@ -38,13 +38,48 @@ const MIN_OUTLETS = 3;
 /** A story posted is not posted again (as the same headlines, or as a story about the same thing) for this long... */
 export const REPEAT_MS = 24 * 3600_000;
 /**
- * ...unless it has moved on: from this long after it was posted, it can go out again as a follow-up when
- * FOLLOW_UP_OUTLETS more outlets (FOLLOW_UP_CHANNELS channels, for a video) have reported it since, linking one of
- * those newer reports. Never sooner.
+ * ...unless it has moved on: from this long after it was posted, it can go out again as a follow-up, marked "আপডেট",
+ * linking one of the reports since. Never sooner. Whether it has moved on is a reader's call (follow-up-judge.ts):
+ * FOLLOW_UP_OUTLETS more outlets (FOLLOW_UP_CHANNELS channels, for a video) must have reported it since, and the
+ * judge must find a new development in their headlines, not the same news again in other words. A story still in the
+ * news always has three outlets writing about it; that alone says nothing.
  */
 export const FOLLOW_UP_AFTER_MS = 8 * 3600_000;
 export const FOLLOW_UP_OUTLETS = 3;
 export const FOLLOW_UP_CHANNELS = 2;
+/**
+ * With no judge to ask (no API key, or it didn't answer), a story comes back only when it is in the news again in a
+ * big way: this many outlets (channels) since, as many as make breaking news.
+ */
+export const FOLLOW_UP_OUTLETS_UNJUDGED = 8;
+export const FOLLOW_UP_CHANNELS_UNJUDGED = 4;
+/** Follow-ups in one carousel, at most: it is the news since the last one, not a recap. */
+export const CAROUSEL_FOLLOW_UPS = 1;
+/** What a follow-up's headline is marked with, in the post's text and on its card. */
+export const UPDATE_LABEL = "আপডেট: ";
+/** A headline or video title as a post shows it: a follow-up's is marked. */
+export const shownTitle = (title: string, followUpOf?: string) => (followUpOf ? `${UPDATE_LABEL}${title}` : title);
+
+/**
+ * What the judge made of a story that could go out as a follow-up: "new" (a development since: it goes out),
+ * "none" (the same news again: it doesn't) or "different" (another story altogether, matched by its words: it goes
+ * out as any story not posted yet).
+ */
+export type FollowUpRuling = "new" | "none" | "different";
+
+/** The rulings a pick is made with, and whether it is made to find what needs one. */
+export interface FollowUpOptions {
+  /** By story id (a headline story's id, a video story's). Stories without one come back only in a big way. */
+  rulings?: Map<string, FollowUpRuling>;
+  /** Picking to find what to judge: a story without a ruling is picked as if it had news, to be ruled on. */
+  propose?: boolean;
+  /** For a story ruled "new": the report of the news (its share key, or video id), credited when it can be. */
+  updates?: Map<string, string>;
+}
+
+/** How many outlets or channels a follow-up of this story needs, as it has been ruled on (or not). */
+export const followUpSources = (id: string, o: FollowUpOptions, judged: number, unjudged: number) =>
+  o.rulings?.get(id) === "new" || (o.propose && !o.rulings?.has(id)) ? judged : unjudged;
 /** Posts kept in the history: long enough for the repeat rule and the outlet rotation. */
 export const HISTORY_MS = 7 * 24 * 3600_000;
 
@@ -209,6 +244,8 @@ export interface Postable<T> {
   entries: T[];
   /** When the story was last posted (ISO), if this is a follow-up of it. */
   followUpOf?: string;
+  /** A follow-up's reports from before that post: what was known then, for the judge to read the new ones against. */
+  earlier?: T[];
 }
 
 /**
@@ -231,17 +268,25 @@ export function postableEntries<T>(
   if (at - last < FOLLOW_UP_AFTER_MS) return null;
   const posted = new Set(related.flatMap((p) => p.keys));
   const since = entries.filter((e) => time(e) > last && !posted.has(key(e)));
-  return new Set(since.map(source)).size >= minSources ? { entries: since, followUpOf: new Date(last).toISOString() } : null;
+  if (new Set(since.map(source)).size < minSources) return null;
+  return { entries: since, followUpOf: new Date(last).toISOString(), earlier: entries.filter((e) => !since.includes(e)) };
 }
 
-/** A headline story's postableEntries: its headlines, by share key, time and outlet. */
-const postableItems = (recent: PostRecord[], at: number, story: Story) =>
-  postableEntries(recent, at, story.items, storySubjects(story), {
+/**
+ * A headline story's postableEntries: its headlines, by share key, time and outlet. A story ruled a different one
+ * from the post its words matched is postable whole; one ruled to have nothing new isn't.
+ */
+function postableItems(recent: PostRecord[], at: number, story: Story, o: FollowUpOptions = {}): Postable<NewsItem> | null {
+  const ruling = o.rulings?.get(story.id);
+  if (ruling === "different") return { entries: story.items };
+  const postable = postableEntries(recent, at, story.items, storySubjects(story), {
     key: (it) => shareKey(it.link),
     time: (it) => Date.parse(itemTime(it) ?? "") || 0,
     source: (it) => it.sourceId,
-    minSources: FOLLOW_UP_OUTLETS,
+    minSources: followUpSources(story.id, o, FOLLOW_UP_OUTLETS, FOLLOW_UP_OUTLETS_UNJUDGED),
   });
+  return postable?.followUpOf && ruling === "none" ? null : postable;
+}
 
 /**
  * The history, each post's subjects added to from the feeds now: `titlesOf` gives, for a key (share key, video id),
@@ -289,9 +334,12 @@ export interface PostChoice {
   outlets: number;
   /** A follow-up of the story posted then (ISO): `item` is one of the reports since. */
   followUpOf?: string;
+  /** A follow-up's reports since that post, and those from before it (see Postable). */
+  reports?: NewsItem[];
+  earlier?: NewsItem[];
 }
 
-export interface PickOptions {
+export interface PickOptions extends FollowUpOptions {
   now: number;
   /** When the post goes out: the gap and per-day rules are counted from there. */
   at: number;
@@ -424,7 +472,8 @@ export const storySubjects = (story: Story) => titleSubjects([story.lead.title, 
  * daily cap, and a headline with a picture to link to. The most covered lately wins (Story.heat), less so when its
  * section had the post before.
  */
-export function pickStory(stories: Story[], { now, at, history, hasPicture, breaking = false }: PickOptions): PostChoice | null {
+export function pickStory(stories: Story[], options: PickOptions): PostChoice | null {
+  const { now, at, history, hasPicture, breaking = false } = options;
   const recent = recentPosts(history, at);
   const day = dhakaDay(at);
   // Sections, their caps and their turns are the headlines' alone.
@@ -448,13 +497,13 @@ export function pickStory(stories: Story[], { now, at, history, hasPicture, brea
     const category = storySection(story);
     if ((perSection.get(category) ?? 0) >= (SECTION_CAPS[category] ?? DEFAULT_CAP)) continue;
     if (story.items.some((it) => isSensitive(it.title))) continue;
-    const postable = postableItems(recent, at, story);
+    const postable = postableItems(recent, at, story, options);
     if (!postable) continue;
 
-    const item = creditedItem({ ...story, items: postable.entries }, history, hasPicture);
+    const item = creditedItem({ ...story, items: postable.entries }, history, hasPicture, undefined, postable.followUpOf ? options.updates?.get(story.id) : undefined);
     if (!item) continue;
     const score = story.heat * (last && last.category === category ? SAME_SECTION_FACTOR : 1);
-    if (!best || score > best.score) best = { pick: { story, item, outlets, followUpOf: postable.followUpOf }, score };
+    if (!best || score > best.score) best = { pick: choiceOf(story, item, outlets, postable), score };
   }
   return best?.pick ?? null;
 }
@@ -471,16 +520,28 @@ export function storySection(story: Story): Category {
   return best;
 }
 
+/** A pick as the pickers return it: a follow-up carries its reports, for the judge. */
+const choiceOf = (story: Story, item: NewsItem, outlets: number, postable: Postable<NewsItem>): PostChoice => ({
+  story,
+  item,
+  outlets,
+  ...(postable.followUpOf && { followUpOf: postable.followUpOf, reports: postable.entries, earlier: postable.earlier ?? [] }),
+});
+
 /**
  * The headline of the story to link to: of those with a picture, the one from the outlet credited least lately (never
- * yet comes first), the lead's outlet first among equals.
+ * yet comes first), the lead's outlet first among equals. A follow-up's is the report of the news (`update`, its share
+ * key), when that one can be linked.
  */
 function creditedItem(
   story: Story,
   history: PostRecord[],
   hasPicture: (item: NewsItem) => boolean,
   used = new Set<string>(),
+  update?: string,
 ): NewsItem | null {
+  const news = update ? story.items.find((it) => shareKey(it.link) === update) : undefined;
+  if (news && hasPicture(news) && !used.has(news.sourceId)) return news;
   const last = lastCredited(history, ["news", "headlines"]);
   let best: NewsItem | null = null;
   for (const it of story.items) {
@@ -499,11 +560,11 @@ export function postLink(site: string, item: NewsItem, now: number): string {
 }
 
 /** The post's text: the headline, and who reports it. */
-export function postMessage({ item, outlets }: PostChoice): string {
+export function postMessage({ item, outlets, followUpOf }: PostChoice): string {
   const outlet = sourceName(item.sourceId, item.sourceName, "bn");
   const others = outlets - 1;
   const more = others > 0 ? ` · আরও ${localDigits(String(others), "bn")}টি সংবাদমাধ্যমেও এই খবর` : "";
-  return `${item.title}\n\n${outlet}${more}`;
+  return `${shownTitle(item.title, followUpOf)}\n\n${outlet}${more}`;
 }
 
 /** The record of a post made from `pick`. */
@@ -528,9 +589,12 @@ export function postRecord(
 /**
  * A headlines carousel: the CAROUSEL_CARDS most covered fresh stories that pickStory's rules allow (not posted lately,
  * nothing sensitive, a picture), at most CAROUSEL_PER_SECTION from a section, each card from a different outlet (the
- * one credited least lately). Empty when there are fewer: one headline goes out instead.
+ * one credited least lately), CAROUSEL_FOLLOW_UPS follow-ups at most. Empty when there are fewer: one headline goes
+ * out instead.
  */
-export function pickHeadlines(stories: Story[], { now, at, history, hasPicture }: PickOptions): PostChoice[] {
+export function pickHeadlines(stories: Story[], options: PickOptions): PostChoice[] {
+  const { now, at, history, hasPicture } = options;
+  let followUps = 0;
   if (tooClose(history, at)) return [];
   const recent = recentPosts(history, at);
   const cards: PostChoice[] = [];
@@ -547,11 +611,13 @@ export function pickHeadlines(stories: Story[], { now, at, history, hasPicture }
     if (section === "opinion" || (perSection.get(section) ?? 0) >= CAROUSEL_PER_SECTION) continue;
     if (story.items.some((it) => isSensitive(it.title))) continue;
     const words = storySubjects(story);
-    const postable = postableItems(recent, at, story);
+    const postable = postableItems(recent, at, story, options);
     if (!postable || subjects.some((w) => sameStory(words, w))) continue;
-    const item = creditedItem({ ...story, items: postable.entries }, history, hasPicture, used);
+    if (postable.followUpOf && followUps >= CAROUSEL_FOLLOW_UPS) continue;
+    const item = creditedItem({ ...story, items: postable.entries }, history, hasPicture, used, postable.followUpOf ? options.updates?.get(story.id) : undefined);
     if (!item) continue;
-    cards.push({ story, item, outlets, followUpOf: postable.followUpOf });
+    cards.push(choiceOf(story, item, outlets, postable));
+    if (postable.followUpOf) followUps++;
     used.add(item.sourceId);
     perSection.set(section, (perSection.get(section) ?? 0) + 1);
     subjects.push(words);
@@ -572,7 +638,8 @@ export const headlinesHeading = (at: number, cards: number) =>
 /** A headlines carousel's text: its heading, then each card's headline and outlet, numbered as the carousel has them. */
 export function headlinesMessage(cards: PostChoice[], at: number): string {
   const lines = cards.map(
-    ({ item }, i) => `${localDigits(String(i + 1), "bn")}. ${item.title} — ${sourceName(item.sourceId, item.sourceName, "bn")}`,
+    ({ item, followUpOf }, i) =>
+      `${localDigits(String(i + 1), "bn")}. ${shownTitle(item.title, followUpOf)} — ${sourceName(item.sourceId, item.sourceName, "bn")}`,
   );
   return `${headlinesHeading(at, cards.length)}\n\n${lines.join("\n")}`;
 }

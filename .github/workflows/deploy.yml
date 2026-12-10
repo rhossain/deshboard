@@ -130,6 +130,12 @@ jobs:
           SOCIAL_DB_TOKEN: ${{ secrets.SOCIAL_DB_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_ADMIN_CHAT_ID: ${{ vars.TELEGRAM_ADMIN_CHAT_ID }}
+          # A story posted before comes back only with news since: Claude reads the headlines since against those
+          # from before (src/lib/follow-up-judge.ts), as for the bulletins. Without the key, only a story in the news
+          # again in a big way comes back.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BULLETIN_MODEL: ${{ vars.BULLETIN_MODEL }}
+          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
       - if: contains(fromJSON('["dry","review","on"]'), vars.FB_POSTING)
         uses: actions/cache/save@v4
         with:
@@ -152,6 +158,10 @@ jobs:
           SOCIAL_DB_TOKEN: ${{ secrets.SOCIAL_DB_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_ADMIN_CHAT_ID: ${{ vars.TELEGRAM_ADMIN_CHAT_ID }}
+          # Follow-ups are ruled on as the Page's are (src/lib/follow-up-judge.ts).
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BULLETIN_MODEL: ${{ vars.BULLETIN_MODEL }}
+          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
       # Video bulletins (scripts/run-bulletins.ts, docs/bulletin.md). BULLETINS: dry (drafts, review on Telegram, the
       # video as a preview; nothing posted) or on; unset or off, this is skipped. This step only plans: it drafts the
       # bulletins an hour ahead (a script for each story, written by Claude from its article), skips a draft nobody

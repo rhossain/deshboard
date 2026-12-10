@@ -103,21 +103,39 @@ Outlets and channels tell one story in many ways, and grouping can split it in t
 মণ্ডপ ঘিরে নিরাপত্তা শঙ্কা নেই: ডিএমপি কমিশনার") were the same news, from two groups whose leads share only two words.
 So a story counts as posted when:
 
-- **any** of its titles is about the same thing as **any** title of a story posted in the last 24 hours (most of the
-  shorter title's words, two at least, in the other), not just the two leads;
+- **any** of its titles is about the same thing as **any** title of a story posted in the last 24 hours: half or more
+  of the shorter title's words are in the other, two at least, and **one of them is a word of the story's own** (a
+  name, a place, a thing), not just the two leads;
+- the news's **common words** don't make two stories one by themselves (`COMMON` in `src/lib/page-posts.ts`: offices,
+  parties, countries, "গ্রেপ্তার", "মৃত্যু", "জন", "কার্যক্রম নিষিদ্ধ আওয়ামী লীগ"…): two arrests, two tolls or two
+  former MPs are two stories. Dates and small numbers never count. Add to the list when a new stock phrase starts
+  joining stories that aren't one;
 - the posted story is taken **as it is now**: the titles it has gathered since it was posted (more outlets, other
-  channels' takes) count too, as headlines and as videos;
-- a word and its compound or longer form are one word ("পূজা" in "দুর্গাপূজা", "শঙ্কা" in "আশঙ্কা"), each counted once;
-  words that say nothing about the story ("ঘিরে", "উপলক্ষে", "শুরু", "চলছে") don't count.
+  channels' takes) count too, as headlines and as videos, when they are about what was posted;
+- a word and its compound or longer form are one word ("শঙ্কা" in "আশঙ্কা"; five letters or more, so "এমপি" isn't in
+  "ডিএমপি"), each counted once; words that say nothing about the story ("ঘিরে", "উপলক্ষে", "শুরু", "চলছে") don't count.
 
 The same rule keeps a carousel's cards about different things. It doesn't hold back a story that only shares the
 occasion: a Puja celebration story still goes out after a Puja security one.
 
 **Follow-ups.** News that has moved on can go out again, but never within **8 hours** of its last post. After 8
-hours (and up to the 24 hours the repeat rule covers), the same story goes out again only when **3 more outlets**
-(2 more channels, for a video) have reported it since the last post, and the post links one of those newer reports,
-never one posted before. A story with no new reports waits out the 24 hours. The run's note says when a post is a
-follow-up ("a follow-up: the story was posted 12:00 Dhaka, more reports since").
+hours (and up to the 24 hours the repeat rule covers), the same story goes out again only when:
+
+- **3 more outlets** (2 more channels, for a video) have reported it since the last post, **and**
+- **Claude finds a new development** in those reports' headlines, read against the headlines from before the post
+  (`src/lib/follow-up-judge.ts`, the same judge as the bulletins'): an arrest, a verdict, a changed toll, a decision.
+  The same facts in other words are not news, and a story still in the news always has three outlets writing about it.
+
+The post links the report of the news, never one posted before, and its headline is marked **"আপডেট: "** in the text
+and on its card. A carousel carries **one follow-up at most**. If the judge finds the story is a different one after
+all (its words matched an earlier post's, the events don't), it goes out as any new story. A story with nothing new
+waits out the 24 hours.
+
+The judge needs `ANTHROPIC_API_KEY` in the posting step (`deploy.yml`; `BULLETIN_MODEL` and `ANTHROPIC_WORKSPACE_ID` as
+for the bulletins). Without it, or when the API doesn't answer, a story comes back only when it is in the news again
+in a big way: **8 more outlets** (4 channels). Rulings are kept in `.social/follow-ups.json` with the history, by the
+story and its reports since, so a draft refreshed every run asks once. The run's log says what was ruled ("Follow-up:
+posted before, 6 reports since: … → nothing new"), and its note says when a post is a follow-up.
 
 ```
 গাজীপুরে বকেয়া বেতনের দাবিতে শ্রমিকদের মহাসড়ক অবরোধ

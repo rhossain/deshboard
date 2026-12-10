@@ -48,9 +48,11 @@ import {
   storyTitles,
   withFeedTitles,
   shareDay,
+  shownTitle,
   slotTimes,
   storySection,
 } from "../src/lib/page-posts";
+import { type FollowUpCase, type FollowUpJudge, followUpJudge, ruleOnPicks } from "../src/lib/follow-up-judge";
 import {
   channelBn,
   pickRoundup,
@@ -408,7 +410,33 @@ interface Picking {
   items: NewsItem[];
   titles: Map<string, string[]>;
   blocks: ReturnType<typeof blockSets>;
+  /** Who rules on follow-ups (follow-up-judge.ts); null without ANTHROPIC_API_KEY. */
+  judge: FollowUpJudge | null;
 }
+
+/** Rulings on follow-ups, kept from run to run with the history (the deploy's .social cache). */
+const RULINGS_FILE = path.join(process.cwd(), ".social", "follow-ups.json");
+const byNewest = (a: NewsItem, b: NewsItem) => (b.publishedAt ?? b.seenAt ?? "").localeCompare(a.publishedAt ?? a.seenAt ?? "");
+
+/** A headline pick as the judge reads it, when it is a follow-up. */
+const newsCase = (c: PostChoice): FollowUpCase | null =>
+  c.followUpOf && c.reports
+    ? {
+        id: c.story.id,
+        earlier: (c.earlier ?? []).map((it) => it.title),
+        since: [...c.reports].sort(byNewest).map((it) => ({ key: shareKey(it.link), title: it.title, source: sourceName(it.sourceId, it.sourceName, "bn") })),
+      }
+    : null;
+
+/** A video pick as the judge reads it, when it is a follow-up (a story's videos are newest first). */
+const videoCase = (c: VideoChoice): FollowUpCase | null =>
+  c.followUpOf && c.reports
+    ? {
+        id: c.story.id,
+        earlier: (c.earlier ?? []).map((v) => unmaskTitle(v.title)),
+        since: c.reports.map((v) => ({ key: v.id, title: unmaskTitle(v.title), source: channelBn(v.channel) })),
+      }
+    : null;
 
 async function loadPicking(now: number, blocks: Block[] = []): Promise<Picking> {
   // Both feeds: what is picked from, and the titles every story posted lately has now (withFeedTitles), so a story
@@ -427,7 +455,7 @@ async function loadPicking(now: number, blocks: Block[] = []): Promise<Picking> 
     ),
     ...videoGroups.values(),
   ]);
-  return { now, feed, packed, items, titles, blocks: blockSets(blocks) };
+  return { now, feed, packed, items, titles, blocks: blockSets(blocks), judge: followUpJudge(process.env, local ? undefined : RULINGS_FILE) };
 }
 
 interface Composed {
@@ -452,7 +480,11 @@ async function compose(p: Picking, content: PostContent | null, at: number, fiel
     const stories = videoStories(videos, now).filter((s) => !s.videos.some((v) => blocks.keys.has(v.id)));
     // Videos that failed a check are left out, and the pick made again.
     const failed = new Set<string>();
-    const options = { now, at, history: posted, skip: (v: Video) => failed.has(v.id) };
+    const options = { now, at, history: posted, skip: (v: Video) => failed.has(v.id), ...p.judge?.options };
+    // Follow-ups are ruled on first (news since, or the same again): the picks below are made with the rulings.
+    const ruled = (line: string) => console.log(`Follow-up: ${line}`);
+    if (content === "roundup") await ruleOnPicks(p.judge, () => pickRoundup(stories, { ...options, propose: true }), videoCase, ruled);
+    await ruleOnPicks(p.judge, () => [pickVideo(stories, { ...options, propose: true })].filter((c) => !!c), videoCase, ruled);
     const check = (card: boolean) => (c: VideoChoice) =>
       firstProblem(
         Promise.resolve(textProblem("video title", unmaskTitle(c.video.title))),
@@ -485,7 +517,11 @@ async function compose(p: Picking, content: PostContent | null, at: number, fiel
   );
   // Headlines that failed a check are left out (as if they had no picture), and the pick made again.
   const failed = new Set<NewsItem>();
-  const options = { now, at, history: posted, hasPicture: (it: NewsItem) => withPicture.has(it) && !failed.has(it) };
+  const options = { now, at, history: posted, hasPicture: (it: NewsItem) => withPicture.has(it) && !failed.has(it), ...p.judge?.options };
+  // Follow-ups are ruled on first (news since, or the same again): the picks below are made with the rulings.
+  const ruled = (line: string) => console.log(`Follow-up: ${line}`);
+  if (content === "headlines") await ruleOnPicks(p.judge, () => pickHeadlines(stories, { ...options, propose: true }), newsCase, ruled);
+  await ruleOnPicks(p.judge, () => [pickStory(stories, { ...options, breaking: !content, propose: true })].filter((c) => !!c), newsCase, ruled);
   const check = (card: boolean) => (c: PostChoice) =>
     firstProblem(
       Promise.resolve(textProblem("headline", c.item.title)),
@@ -928,7 +964,7 @@ function headlinesPlan(
   const links = cards.map((c) => postLink(SITE, c.item, now));
   const children = cards.map((c, i) => ({
     link: links[i],
-    name: c.item.title,
+    name: shownTitle(c.item.title, c.followUpOf),
     description: sourceName(c.item.sourceId, c.item.sourceName, "bn"),
     picture: pictures.get(c.item)!,
   }));
@@ -954,7 +990,7 @@ function roundupPlan(cards: VideoChoice[], fields: Fields, fallback: () => Promi
   const links = cards.map((c) => videoLink(SITE, c.video));
   const children = cards.map((c, i) => ({
     link: links[i],
-    name: unmaskTitle(c.video.title),
+    name: shownTitle(unmaskTitle(c.video.title), c.followUpOf),
     description: channelBn(c.video.channel),
     picture: videoThumbnail(c.video),
   }));

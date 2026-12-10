@@ -67,6 +67,7 @@ import {
   pickStory,
   postMessage,
   postRecord,
+  UPDATE_LABEL,
   type PostRecord,
   sameSubject,
   SLOTS,
@@ -1479,11 +1480,29 @@ test("page posts: the same news again only after 8 hours, and only with newer re
   assert.equal(pick([...first, ...newer, hi("f", "নাশকতার শঙ্কা নেই দুর্গাপূজায়: ডিএমপি কমিশনার", 6)], t(6)), null);
   // 9 hours on, two more outlets: not news enough.
   assert.equal(pick([...first, ...newer.map((n) => ({ ...n, publishedAt: new Date(t(9)).toISOString() }))], t(9)), null);
-  // 9 hours on, three more: a follow-up, linking one of the newer reports.
+  // 9 hours on, three more: still in the news, which says nothing. Not again on that alone...
   const later = [...newer, hi("f", "নাশকতার শঙ্কা নেই দুর্গাপূজায়: ডিএমপি কমিশনার", 6)].map((n) => ({ ...n, publishedAt: new Date(t(9)).toISOString() }));
-  const followUp = pick([...first, ...later], t(10));
-  assert.ok(followUp && ["d", "e", "f"].includes(followUp.item.sourceId), "credits a newer report");
-  assert.equal(followUp?.followUpOf, new Date(t(1)).toISOString());
+  const again = story([...first, ...later], t(10));
+  const at10 = { now: t(10), at: t(10), history, hasPicture: () => true };
+  assert.equal(pickStory([again], at10), null);
+  // ...but it is put to the judge (propose), with the reports since and those from before.
+  const proposed = pickStory([again], { ...at10, propose: true })!;
+  assert.equal(proposed.followUpOf, new Date(t(1)).toISOString());
+  assert.deepEqual(proposed.reports?.map((it) => it.sourceId).sort(), ["d", "e", "f"]);
+  assert.deepEqual(proposed.earlier?.map((it) => it.sourceId).sort(), ["a", "b", "c"]);
+  // Ruled to have news: a follow-up, marked, from the report of the news.
+  const key = shareKey(later[1].link);
+  const followUp = pickStory([again], { ...at10, rulings: new Map([[again.id, "new" as const]]), updates: new Map([[again.id, key]]) })!;
+  assert.equal(followUp.item.sourceId, "e", "credits the report of the news");
+  assert.equal(followUp.followUpOf, new Date(t(1)).toISOString());
+  assert.ok(postMessage(followUp).startsWith(UPDATE_LABEL + later[1].title));
+  // Ruled the same news again: not posted. Ruled another story altogether: posted as any new story, unmarked.
+  assert.equal(pickStory([again], { ...at10, rulings: new Map([[again.id, "none" as const]]) }), null);
+  const other = pickStory([again], { ...at10, rulings: new Map([[again.id, "different" as const]]) })!;
+  assert.ok(other && !other.followUpOf && !postMessage(other).startsWith(UPDATE_LABEL));
+  // With no ruling, only a story in the news again in a big way comes back: eight outlets since.
+  const many = "ghijklmn".split("").map((x) => hi(x, "দুর্গাপূজায় নাশকতার শঙ্কা নেই, জানালেন ডিএমপি কমিশনার", 9));
+  assert.equal(pickStory([story([...first, ...many], t(10))], at10)?.followUpOf, new Date(t(1)).toISOString());
 });
 
 test("post checks: titles, meta tags, picture sizes and gaps in text", () => {

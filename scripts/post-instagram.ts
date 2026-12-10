@@ -41,11 +41,13 @@ import {
   postRecord,
   type PostingMode,
   type PostRecord,
+  shownTitle,
   storySection,
   storyTitles,
   withFeedTitles,
 } from "../src/lib/page-posts";
 import { articleProblem, checkedPick, firstProblem, textProblem } from "../src/lib/post-checks";
+import { type FollowUpCase, type FollowUpJudge, followUpJudge, ruleOnPicks } from "../src/lib/follow-up-judge";
 import { shareKey } from "../src/lib/share";
 import { sourceName } from "../src/lib/bn-names";
 import { findStories } from "../src/lib/stories";
@@ -149,6 +151,8 @@ interface Picking {
   items: NewsItem[];
   titles: Map<string, string[]>;
   blocks: ReturnType<typeof blockSets>;
+  /** Who rules on follow-ups (follow-up-judge.ts); null without ANTHROPIC_API_KEY. */
+  judge: FollowUpJudge | null;
 }
 
 type Fields = Pick<PostRecord, "kind" | "at" | "mode"> & Partial<Pick<PostRecord, "slot">>;
@@ -167,7 +171,7 @@ interface Composed {
 function cardOf(c: PostChoice, now: number): Card {
   return {
     link: postLink(SITE, c.item, now),
-    title: c.item.title,
+    title: shownTitle(c.item.title, c.followUpOf),
     source: sourceName(c.item.sourceId, c.item.sourceName, "bn"),
     sourceId: c.item.sourceId,
     section: storySection(c.story),
@@ -175,6 +179,18 @@ function cardOf(c: PostChoice, now: number): Card {
     outlets: c.outlets,
   };
 }
+
+const byNewest = (a: NewsItem, b: NewsItem) => (b.publishedAt ?? b.seenAt ?? "").localeCompare(a.publishedAt ?? a.seenAt ?? "");
+
+/** A pick as the judge reads it, when it is a follow-up. */
+const newsCase = (c: PostChoice): FollowUpCase | null =>
+  c.followUpOf && c.reports
+    ? {
+        id: c.story.id,
+        earlier: (c.earlier ?? []).map((it) => it.title),
+        since: [...c.reports].sort(byNewest).map((it) => ({ key: shareKey(it.link), title: it.title, source: sourceName(it.sourceId, it.sourceName, "bn") })),
+      }
+    : null;
 
 /**
  * The post for a slot at `at`: a carousel of headlines by the Page's own rules (page-posts.ts pickHeadlines) against
@@ -189,7 +205,11 @@ async function compose(p: Picking, at: number, fields: Fields, history: PostReco
     (s) => !blocks.sections.has(storySection(s)) && !s.items.some((it) => blocks.keys.has(shareKey(it.link))),
   );
   const failed = new Set<NewsItem>();
-  const options = { now, at, history: posted, hasPicture: (it: NewsItem) => !failed.has(it) };
+  const options = { now, at, history: posted, hasPicture: (it: NewsItem) => !failed.has(it), ...p.judge?.options };
+  // Follow-ups are ruled on first (follow-up-judge.ts): news since the post, or the same again.
+  const ruled = (line: string) => console.log(`Follow-up: ${line}`);
+  await ruleOnPicks(p.judge, () => pickHeadlines(stories, { ...options, propose: true }), newsCase, ruled);
+  await ruleOnPicks(p.judge, () => [pickStory(stories, { ...options, propose: true })].filter((c): c is PostChoice => !!c), newsCase, ruled);
   const check = (c: PostChoice) =>
     firstProblem(
       Promise.resolve(textProblem("headline", c.item.title)),
@@ -240,7 +260,8 @@ async function loadPicking(now: number, db: Db): Promise<Picking | null> {
       s.items.map((it): [string, string] => [shareKey(it.link), it.title]),
     ),
   );
-  return { now, items, titles, blocks: blockSets(await activeBlocks(db)) };
+  // The Page's rulings are read (its step runs first and keeps the file); Instagram's own aren't kept past the run.
+  return { now, items, titles, blocks: blockSets(await activeBlocks(db)), judge: followUpJudge(process.env, local ? undefined : path.join(process.cwd(), ".social", "follow-ups.json")) };
 }
 
 async function main() {
