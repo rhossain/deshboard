@@ -286,7 +286,6 @@ const en = {
     followTitle: "Follow Bartaboard on Facebook",
     followBody: "The day's biggest stories, in your feed.",
     follow: "Follow",
-    followLink: "Or follow us on Facebook",
     later: "Not now",
   },
   tour: {
@@ -619,7 +618,6 @@ const bn: Strings = {
     followTitle: "ফেসবুকে বার্তাবোর্ড ফলো করুন",
     followBody: "দিনের বড় খবরগুলো, আপনার ফিডে।",
     follow: "ফলো করুন",
-    followLink: "অথবা ফেসবুকে ফলো করুন",
     later: "এখন না",
   },
   tour: {

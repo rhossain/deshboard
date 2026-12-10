@@ -137,15 +137,32 @@ export function ReturnPrompt() {
   };
   const [before, after] = t.iosSteps("{share}").split("{share}");
 
+  const followButton = (wide: boolean) => (
+    <a
+      href={FACEBOOK.href}
+      target="_blank"
+      rel="noopener"
+      onClick={followed}
+      className={`inline-flex h-11 items-center justify-center gap-2 rounded-full bg-facebook px-5 text-sm font-semibold text-white transition hover:brightness-110 active:scale-95 ${wide ? "w-full" : "flex-1"}`}
+    >
+      <SocialIcon id="facebook" className="h-5 w-5" />
+      {t.follow}
+    </a>
+  );
+  const installClass =
+    "h-11 flex-1 rounded-full bg-accent px-5 text-sm font-semibold text-accent-ink transition active:scale-95";
+
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-24 z-30 flex justify-center px-4 md:bottom-8" role="status">
-      <section
-        aria-label={t.label}
-        className="tour-invite pointer-events-auto w-full max-w-md rounded-2xl border border-line bg-surface p-4 shadow-card"
-      >
+      <section aria-label={t.label} className="return-prompt pointer-events-auto w-full max-w-md rounded-2xl border-2 bg-surface p-4">
         <div className="flex items-start gap-3">
+          {!offerInstall && (
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-facebook text-white">
+              <SocialIcon id="facebook" className="h-6 w-6" />
+            </span>
+          )}
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">{offerInstall ? t.installTitle : t.followTitle}</p>
+            <p className="text-base font-semibold leading-snug">{offerInstall ? t.installTitle : t.followTitle}</p>
             <p className="mt-0.5 text-sm text-muted">
               {offerInstall && steps ? (
                 <>
@@ -170,50 +187,25 @@ export function ReturnPrompt() {
             <CloseIcon className="h-4 w-4" />
           </button>
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
-          {offerInstall && offerFollow && (
-            <a
-              href={FACEBOOK.href}
-              target="_blank"
-              rel="noopener"
-              onClick={followed}
-              className="mr-auto inline-flex items-center gap-1.5 text-sm font-semibold text-accent hover:underline"
-            >
-              <SocialIcon id="facebook" className="h-4 w-4" />
-              {t.followLink}
-            </a>
-          )}
+        {/* Both offers are real buttons side by side: the follow in Facebook's blue, so neither hides behind the other. */}
+        <div className="mt-3 flex items-center gap-2">
           {offerInstall ? (
-            canPrompt ? (
-              <button
-                type="button"
-                onClick={install}
-                className="h-10 shrink-0 rounded-full bg-accent px-5 text-sm font-semibold text-accent-ink transition active:scale-95"
-              >
-                {t.install}
-              </button>
-            ) : (
-              !steps && (
-                <button
-                  type="button"
-                  onClick={() => setSteps(true)}
-                  className="h-10 shrink-0 rounded-full bg-accent px-5 text-sm font-semibold text-accent-ink transition active:scale-95"
-                >
-                  {t.how}
+            <>
+              {offerFollow && followButton(false)}
+              {canPrompt ? (
+                <button type="button" onClick={install} className={installClass}>
+                  {t.install}
                 </button>
-              )
-            )
+              ) : (
+                !steps && (
+                  <button type="button" onClick={() => setSteps(true)} className={installClass}>
+                    {t.how}
+                  </button>
+                )
+              )}
+            </>
           ) : (
-            <a
-              href={FACEBOOK.href}
-              target="_blank"
-              rel="noopener"
-              onClick={followed}
-              className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-accent px-5 text-sm font-semibold text-accent-ink transition active:scale-95"
-            >
-              <SocialIcon id="facebook" className="h-4 w-4" />
-              {t.follow}
-            </a>
+            followButton(true)
           )}
         </div>
       </section>

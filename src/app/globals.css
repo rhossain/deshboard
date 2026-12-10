@@ -22,6 +22,8 @@
   --gold: #7d5c1e;
   --danger: #b42318;
   --danger-soft: #fdeceb;
+  /* Facebook's own blue, for the follow button (src/components/ReturnPrompt.tsx): the same in both themes. */
+  --facebook: #0866ff;
   --shadow: 0 1px 2px rgb(23 25 28 / 0.04), 0 4px 16px -6px rgb(23 25 28 / 0.08);
   /* Which logo image shows (src/components/BartaboardLogo.tsx). */
   --logo-on-light: block;
@@ -95,6 +97,7 @@
   --color-gold: var(--gold);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-facebook: var(--facebook);
   --shadow-card: var(--shadow);
   /* Inter for Latin (the accented-Latin file first: it has a unicode-range and no fallback face, so it only
      answers for its own characters), Noto Sans Bengali for Bangla, then system fonts with Bangla coverage. */
@@ -315,6 +318,25 @@ dialog.tour::backdrop {
 dialog.tour[open],
 .tour-invite {
   animation: fade-in 0.18s ease-out;
+}
+/*
+ * The second-day card (src/components/ReturnPrompt.tsx): it never blocks the board, so it has to be seen
+ * by itself. An accent edge, a deeper shadow than a card's, a rise from the foot, and two rings of glow.
+ */
+.return-prompt {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: var(--shadow), 0 18px 44px -14px rgb(0 0 0 / 0.35);
+  animation:
+    sheet-up 0.32s cubic-bezier(0.2, 0.8, 0.2, 1),
+    prompt-glow 1.5s ease-out 0.45s 2;
+}
+@keyframes prompt-glow {
+  from {
+    box-shadow: var(--shadow), 0 18px 44px -14px rgb(0 0 0 / 0.35), 0 0 0 0 color-mix(in srgb, var(--accent) 50%, transparent);
+  }
+  to {
+    box-shadow: var(--shadow), 0 18px 44px -14px rgb(0 0 0 / 0.35), 0 0 0 14px transparent;
+  }
 }
 /* The cookie question waits while the tour runs: it would sit under the dimming, over the tour's own card. */
 body:has(dialog.tour[open]) .consent-card {
