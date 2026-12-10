@@ -118,3 +118,22 @@ images are for image ads.
 Rebuild: `node source/ads_capture_screens.mjs` and `node source/ads_record_screens.mjs` record the phone screens from
 the live site (analytics blocked), then `node source/ads_video.mjs` (Playwright frames → ffmpeg H.264) and
 `node source/ads_images.mjs`, from the build folder as for the posts above.
+
+## Facebook & Instagram ads, second set (December 2026)
+
+In `ads/v2/`. Bangla, for the three December campaigns: Page followers, site visitors, and bringing past visitors
+back. `ads/v2/ad-copy.md` says which image and which text go with which ad.
+
+| Files | Size | Use |
+| --- | --- | --- |
+| `bartaboard-v2-1…3-follow-*.png` | 1080×1350, and `-1080x1080` | Page-follower ads. Use the **1080×1080** ones: Meta flags a 4:5 image on a Page-visit ad. |
+| `bartaboard-v2-5-site-one-story.png`, `-6-site-sports.png`, `-9-site-tv-videos.png` | 1080×1350 | Site-visitor ads (with October's `ads/bartaboard-feed-4-fifty-outlets.png`). |
+| `bartaboard-v2-7-back-home-screen.png`, `-8-back-today.png` | 1080×1350 | Bring-back ads, for past visitors and Page engagers. |
+| `bartaboard-ads-v2-overview.jpg` | | All of them on one sheet, to look over. Not an ad. |
+
+Ads 5 and 6 show real screens of the live **sports** pages (taken 10 Dec 2026); the others use section names and grey
+lines, not real headlines. No ad shows a control that doesn't work when tapped.
+
+Rebuild: `node source/ads_v2_capture.mjs` takes the sports screens from the live site (analytics blocked; check that
+nothing political is on screen), then `node source/ads_v2.mjs` draws the ads, from the build folder as for the posts
+above.
