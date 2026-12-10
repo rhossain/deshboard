@@ -7,13 +7,13 @@ const PATH = "/privacy/";
 const WORDS = {
   en: {
     title: "Privacy policy",
-    description: "What Bartaboard, its analytics and the Meta Pixel for our Facebook ads collect about you, and how to delete your data.",
-    updated: "14 October 2026",
+    description: "What Bartaboard, its analytics, the Meta Pixel for our Facebook ads and YouTube collect about you, and how to delete your data.",
+    updated: "10 December 2026",
   },
   bn: {
     title: "গোপনীয়তা নীতি",
     description: "বার্তাবোর্ড, এর অ্যানালিটিক্স আর ফেসবুক বিজ্ঞাপনের মেটা পিক্সেল আপনার সম্পর্কে কী তথ্য নেয়, আর কীভাবে মুছবেন।",
-    updated: "১৪ অক্টোবর ২০২৬",
+    updated: "১০ ডিসেম্বর ২০২৬",
   },
 };
 
@@ -145,6 +145,45 @@ function English() {
         . Bartaboard itself shows no ads, and we won&apos;t give advertisers your email address, saved stories or alerts.
       </p>
 
+      <h2 id="youtube">YouTube</h2>
+      <p>
+        Bartaboard uses YouTube API Services. The Videos page and our video bulletins play videos from YouTube, and we
+        use the YouTube Data API for two things: to read public information about the news videos we list (such as
+        their view counts), and to publish Bartaboard&apos;s own video bulletins to the{" "}
+        <a href="https://www.youtube.com/@bartaboard" rel="noopener">
+          Bartaboard YouTube channel
+        </a>
+        .
+      </p>
+      <ul>
+        <li>
+          We never ask you to sign in to YouTube or to give Bartaboard access to your YouTube or Google account through
+          the YouTube API, and we don&apos;t collect, store or share any of your YouTube data.
+        </li>
+        <li>
+          Videos play in YouTube&apos;s own player (from youtube-nocookie.com). When you play one, YouTube and Google
+          receive information about your device and viewing under the{" "}
+          <a href="https://policies.google.com/privacy" rel="noopener">
+            Google Privacy Policy
+          </a>
+          , and the{" "}
+          <a href="https://www.youtube.com/t/terms" rel="noopener">
+            YouTube Terms of Service
+          </a>{" "}
+          apply.
+        </li>
+        <li>
+          The public video information we read is refreshed every 15 minutes, and we keep it no longer than 30 days.
+        </li>
+        <li>
+          If you have connected Google to Bartaboard (see below), you can remove that access at any time from{" "}
+          <a href="https://security.google.com/settings/security/permissions" rel="noopener">
+            Google&apos;s security settings
+          </a>
+          .
+        </li>
+      </ul>
+
       <h2>Signing in with Google</h2>
       <p>
         If you choose &ldquo;Continue with Google&rdquo;, we ask Google only for your name, email address and profile
@@ -274,6 +313,43 @@ function Bangla() {
         বদলান। বার্তাবোর্ড নিজে কোনো বিজ্ঞাপন দেখায় না, আর আপনার ইমেইল ঠিকানা, সংরক্ষিত খবর বা অ্যালার্ট আমরা
         বিজ্ঞাপনদাতাদের দেব না।
       </p>
+
+      <h2 id="youtube">ইউটিউব</h2>
+      <p>
+        বার্তাবোর্ড ইউটিউব এপিআই সার্ভিসেস (YouTube API Services) ব্যবহার করে। ভিডিও পাতা ও আমাদের ভিডিও বুলেটিন ইউটিউব থেকে
+        চলে, আর ইউটিউব ডেটা এপিআই আমরা দুটি কাজে ব্যবহার করি: যেসব খবরের ভিডিও দেখাই সেগুলোর প্রকাশ্য তথ্য (যেমন কতবার
+        দেখা হয়েছে) পড়তে, আর বার্তাবোর্ডের নিজের ভিডিও বুলেটিন{" "}
+        <a href="https://www.youtube.com/@bartaboard" rel="noopener">
+          বার্তাবোর্ডের ইউটিউব চ্যানেলে
+        </a>{" "}
+        প্রকাশ করতে।
+      </p>
+      <ul>
+        <li>
+          ইউটিউব এপিআইয়ের মাধ্যমে আমরা কখনো আপনাকে ইউটিউবে সাইন ইন করতে বা আপনার ইউটিউব বা গুগল অ্যাকাউন্টে বার্তাবোর্ডকে
+          প্রবেশাধিকার দিতে বলি না, আর আপনার কোনো ইউটিউব ডেটা আমরা সংগ্রহ, সংরক্ষণ বা কারও সঙ্গে শেয়ার করি না।
+        </li>
+        <li>
+          ভিডিওগুলো চলে ইউটিউবের নিজের প্লেয়ারে (youtube-nocookie.com থেকে)। কোনো ভিডিও চালালে আপনার ডিভাইস ও দেখার তথ্য
+          ইউটিউব ও গুগল পায়,{" "}
+          <a href="https://policies.google.com/privacy" rel="noopener">
+            গুগলের গোপনীয়তা নীতি
+          </a>{" "}
+          অনুযায়ী, আর{" "}
+          <a href="https://www.youtube.com/t/terms" rel="noopener">
+            ইউটিউবের সেবার শর্তাবলি
+          </a>{" "}
+          প্রযোজ্য।
+        </li>
+        <li>যেসব প্রকাশ্য ভিডিও-তথ্য আমরা পড়ি, তা প্রতি ১৫ মিনিটে হালনাগাদ হয়, আর আমরা তা ৩০ দিনের বেশি রাখি না।</li>
+        <li>
+          বার্তাবোর্ডে গুগল যুক্ত করে থাকলে (নিচে দেখুন), সেই প্রবেশাধিকার যেকোনো সময় সরাতে পারেন{" "}
+          <a href="https://security.google.com/settings/security/permissions" rel="noopener">
+            গুগলের নিরাপত্তা সেটিংস
+          </a>{" "}
+          থেকে।
+        </li>
+      </ul>
 
       <h2>গুগল দিয়ে সাইন ইন</h2>
       <p>

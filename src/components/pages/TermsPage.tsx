@@ -8,12 +8,12 @@ const WORDS = {
   en: {
     title: "Terms of service",
     description: "The rules for using Bartaboard and its accounts.",
-    updated: "12 October 2026",
+    updated: "10 December 2026",
   },
   bn: {
     title: "ব্যবহারের শর্তাবলি",
     description: "বার্তাবোর্ড ও এর অ্যাকাউন্ট ব্যবহারের নিয়ম।",
-    updated: "১২ অক্টোবর ২০২৬",
+    updated: "১০ ডিসেম্বর ২০২৬",
   },
 };
 
@@ -78,6 +78,20 @@ function English() {
         </li>
       </ul>
 
+      <h2>YouTube</h2>
+      <p>
+        Bartaboard uses YouTube API Services: the Videos page and our video bulletins play videos from YouTube. By
+        watching them on Bartaboard you also agree to be bound by the{" "}
+        <a href="https://www.youtube.com/t/terms" rel="noopener">
+          YouTube Terms of Service
+        </a>
+        , and what YouTube learns when you play a video is covered by the{" "}
+        <a href="https://policies.google.com/privacy" rel="noopener">
+          Google Privacy Policy
+        </a>
+        . See also <a href="/privacy/#youtube">YouTube in our privacy policy</a>.
+      </p>
+
       <h2>No guarantees</h2>
       <p>
         Bartaboard is provided as it is. Headlines come from other sites and can be late, missing or wrong, and the
@@ -128,6 +142,20 @@ function Bangla() {
           কী কী থাকছে আর ফেরতের নিয়ম টাকা দেওয়ার আগেই দেখানো হবে। শিরোনাম, ভিডিও, সংরক্ষণ আর পিন করা বিনা মূল্যেই থাকবে।
         </li>
       </ul>
+
+      <h2>ইউটিউব</h2>
+      <p>
+        বার্তাবোর্ড ইউটিউব এপিআই সার্ভিসেস (YouTube API Services) ব্যবহার করে: ভিডিও পাতা ও আমাদের ভিডিও বুলেটিন ইউটিউব থেকে
+        চলে। বার্তাবোর্ডে সেগুলো দেখলে আপনি{" "}
+        <a href="https://www.youtube.com/t/terms" rel="noopener">
+          ইউটিউবের সেবার শর্তাবলি
+        </a>{" "}
+        মেনে চলতেও সম্মত হচ্ছেন, আর ভিডিও চালালে ইউটিউব যা জানে তা{" "}
+        <a href="https://policies.google.com/privacy" rel="noopener">
+          গুগলের গোপনীয়তা নীতি
+        </a>{" "}
+        অনুযায়ী পরিচালিত হয়। আরও দেখুন <a href="/bn/privacy/#youtube">গোপনীয়তা নীতিতে ইউটিউব</a>।
+      </p>
 
       <h2>কোনো নিশ্চয়তা নেই</h2>
       <p>
