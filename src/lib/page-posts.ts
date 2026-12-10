@@ -246,13 +246,18 @@ const postableItems = (recent: PostRecord[], at: number, story: Story) =>
 /**
  * The history, each post's subjects added to from the feeds now: `titlesOf` gives, for a key (share key, video id),
  * the titles of the whole story it is in now (`storyTitles`). A story keeps growing after it is posted (more
- * outlets, other channels' takes), and those later titles are the ones a second post would be made from. For picking
- * only; the history kept stays as it was.
+ * outlets, other channels' takes), and those later titles are the ones a second post would be made from: those of
+ * them that are about what the post was about. For picking only; the history kept stays as it was.
  */
 export function withFeedTitles(history: PostRecord[], titlesOf: (key: string) => string[] | undefined): PostRecord[] {
   return history.map((p) => {
     const titles = [...new Set(p.keys.flatMap((k) => titlesOf(k) ?? []))];
-    return titles.length ? { ...p, subjects: [...(p.subjects ?? []), ...titleSubjects(titles, Infinity)] } : p;
+    if (!titles.length) return p;
+    // Only the titles that are about what was posted: grouping over two days now and then puts another story's
+    // headline in with it (two arrests told in the same stock words), and that one mustn't count as posted too.
+    const own = postSubjects(p);
+    const added = titleSubjects(titles, Infinity).filter((w) => !own.length || own.some((o) => sameSubject(w, o)));
+    return added.length ? { ...p, subjects: [...(p.subjects ?? []), ...added] } : p;
   });
 }
 
@@ -312,30 +317,102 @@ const firstTime = (story: Story) =>
   }, Infinity);
 
 /**
- * Whether two keywords are one word: the same, or one a compound or a longer form of the other ("পূজা" in
- * "দুর্গাপূজা" and "পূজামণ্ডপ", "শঙ্কা" in "আশঙ্কা"). Short words only match exactly ("দল" isn't in "দলীয়").
+ * Whether two keywords are one word: the same, or one a compound or a longer form of the other ("শঙ্কা" in "আশঙ্কা",
+ * "মণ্ডপ" in "পূজামণ্ডপ"). Short words only match exactly: "দল" isn't in "দলীয়", nor "এমপি" in "ডিএমপি" or "ডিসি" in
+ * "এনডিসি".
  */
 function sameWord(a: string, b: string): boolean {
   if (a === b) return true;
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
-  return [...short].length >= 4 && (long.startsWith(short) || long.endsWith(short));
+  return [...short].length >= 5 && (long.startsWith(short) || long.endsWith(short));
 }
 
-/** Whether two keyword lists are about the same thing: most of the shorter one's words are in the other. */
+/**
+ * Words the news is full of: offices, parties, countries and big places, what happens in most crime and politics
+ * stories, counts, and the verbs headlines end on. Two stories sharing only these are not one story: "কার্যক্রম নিষিদ্ধ
+ * আওয়ামী লীগ" is in every headline about the party, "জন" and "মৃত্যু" in every toll, "সাবেক সংসদ সদস্য" before every
+ * former MP's name. Taken from the words in the most stories on the board (two days of it, 10 Dec 2026), less the
+ * names of that week's own stories; add to it when a new stock phrase starts joining stories that aren't one.
+ */
+// prettier-ignore
+const COMMON = [
+  // Offices and institutions
+  "প্রধানমন্ত্রী","রাষ্ট্রপতি","মন্ত্রী","প্রতিমন্ত্রী","স্বরাষ্ট্রমন্ত্রী","উপদেষ্টা","সচিব","সরকারি","পুলিশ","সেনা","সেনাবাহিনী","বাহিনী",
+  "বিজিবি","র‍্যাব","ডিএমপি","আদালত","হাইকোর্ট","ট্রাইব্যুনাল","দুদক","ইসি","সিইসি","কমিশন","মন্ত্রণালয়","প্রশাসন","কর্মকর্তা",
+  "চেয়ারম্যান","সভাপতি","সম্পাদক","স্পিকার","এমপি","সংসদ","সদস্য","নেতা","নেতাকর্মী","কর্মী","দল","প্রেসিডেন্ট","ভিপি",
+  // Parties and the names in the news every day
+  "বিএনপি","আওয়ামী","লীগ","জামায়াত","এনসিপি","ছাত্রদল","ছাত্রলীগ","শিবির","যুবদল","কার্যক্রম","নিষিদ্ধ",
+  "হাসিনা","শেখ","খালেদা","জিয়া","তারেক","রহমান","ট্রাম্প","ইসলাম","আলম","খান",
+  // Countries and places
+  "ভারত","ভারতীয়","পাকিস্তান","যুক্তরাষ্ট্র","মার্কিন","চীন","ইরান","ইসরায়েল","সৌদি","আরব","রাশিয়া","জাপান","বাংলাদেশি",
+  "রাজধানী","চট্টগ্রাম","সিলেট","খুলনা","রাজশাহী","বরিশাল","রংপুর","ময়মনসিংহ","জেলা","উপজেলা","এলাকা","সীমান্ত",
+  "আন্তর্জাতিক","জাতীয়","বিশ্ব","বিশ্ববাজার","সারাদেশ","দেশজুড়ে",
+  // Crime, accidents and courts
+  "অভিযোগ","গ্রেপ্তার","গ্রেফতার","আটক","মামলা","হত্যা","খুন","নিহত","আহত","মৃত্যু","মরদেহ","লাশ","উদ্ধার","হামলা",
+  "সংঘর্ষ","আগুন","গুলি","অভিযান","আসামি","কারাগার","রিমান্ড","কারাদণ্ড","জরিমানা","নিখোঁজ","দুর্ঘটনা","সড়ক","হাসপাতাল",
+  // What politics and government do
+  "দাবি","আহ্বান","নির্দেশ","নির্দেশনা","সিদ্ধান্ত","বৈঠক","সভা","আলোচনা","বিক্ষোভ","প্রতিবাদ","মানববন্ধন","সমাবেশ","মিছিল",
+  "কর্মসূচি","অনুষ্ঠান","অনুষ্ঠিত","উদ্বোধন","পালিত","দিবস","নির্বাচন","ভোট","নিয়োগ","চুক্তি","প্রকল্প","অনুমোদন","হুমকি",
+  "হুঁশিয়ারি","সতর্কতা","সতর্ক","জারি","নিরাপত্তা","নিষেধাজ্ঞা","ঘোষণা","যুদ্ধ",
+  // Money
+  "টাকা","কোটি","লাখ","হাজার","শতাংশ","দাম","ডলার","ব্যাংক","বাজার",
+  // People
+  "নারী","শিশু","মানুষ","যুবক","তরুণ","তরুণী","কিশোর","শিক্ষার্থী","শিক্ষক","শ্রমিক","কৃষক","পরিবার","বাবা","মা","ভাই",
+  "স্ত্রী","সন্তান","একজন","জন",
+  // Counts, order and filler
+  "দুই","তিন","চার","পাঁচ","ছয়","সাত","আট","দশ","প্রথম","দ্বিতীয়","তৃতীয়","বড়","সাবেক","বিরুদ্ধে","আবারও","এবার","পর্যন্ত",
+  "সর্বোচ্চ","সর্বনিম্ন","রেকর্ড","শীর্ষ","দফা","যেসব","কোনো","কত","কীভাবে","যেভাবে","মাস","ঘণ্টা","সকাল","রাত","কাল","সাল","আজকের",
+  // The verbs headlines end on
+  "পেলেন","পেল","দিল","দিলেন","দিলো","করল","করলেন","করছে","জানাল","জানালেন","ফিরলেন","থাকবে","হলেন","চালু","বন্ধ",
+  "প্রকাশ","তৈরি","গঠন","বদল","হার","হাতে","করবেন","দেবে","নেবে","যাচ্ছেন",
+  // Schools
+  "পরীক্ষা","বিশ্ববিদ্যালয়","কলেজ","স্কুল",
+];
+/** Months and days: a date in two titles says nothing of what they are about. */
+// prettier-ignore
+const DATES = [
+  "জানুয়ারি","ফেব্রুয়ারি","মার্চ","এপ্রিল","মে","জুন","জুলাই","আগস্ট","সেপ্টেম্বর","অক্টোবর","নভেম্বর","ডিসেম্বর",
+  "শনিবার","রবিবার","সোমবার","মঙ্গলবার","বুধবার","বৃহস্পতিবার","শুক্রবার",
+];
+/** Endings a word is met with: keywords() strips one, and not the same one from each form ("সীমান্তে" → "সীমান্"). */
+const ENDINGS = ["", "ে", "ের", "র", "কে", "তে", "য়", "দের", "টি"];
+const forms = (words: string[]) => new Set(words.flatMap((w) => ENDINGS.flatMap((e) => keywords(w + e))));
+let lists: { common: Set<string>; dates: Set<string> } | undefined;
+/** COMMON and DATES as keywords() gives their words in every form, worked out on first use. */
+function wordLists() {
+  lists ??= { common: forms(COMMON), dates: forms(DATES) };
+  return lists;
+}
+
+/** A date's parts: a month or day's name, a number up to 31 (a day, an hour, a small count) or a year. */
+const isDate = (w: string, dates: Set<string>) => dates.has(w) || (/^\d+$/.test(w) && (Number(w) <= 31 || /^(19|20)\d\d$/.test(w)));
+
+/**
+ * Whether two keyword lists are about the same thing: half or more of the shorter one's words are in the other, at
+ * least two, and one of them a word of the story's own, not one of the news's common ones (COMMON): a name, a place, a
+ * thing. Common words alone make two stories one only when they are the whole of the shorter title, four or more
+ * ("পুলিশের সঙ্গে বিএনপি নেতাকর্মীদের সংঘর্ষ, আহত ১০"): a stock phrase and a verb ("কার্যক্রম নিষিদ্ধ আওয়ামী লীগ নেতা …
+ * গ্রেপ্তার") is every such arrest. Dates never count.
+ */
 export function sameSubject(a: string[], b: string[]): boolean {
-  if (!a.length || !b.length) return false;
-  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
-  // Each word of the longer list matches once: "পূজা" and "দুর্গাপূজা" aren't two words shared with "দুর্গাপূজা".
+  const { common, dates } = wordLists();
+  const x = a.filter((w) => !isDate(w, dates));
+  const y = b.filter((w) => !isDate(w, dates));
+  if (x.length < 2 || y.length < 2) return false;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  // Each word of the longer list matches once: "মণ্ডপ" and "পূজামণ্ডপ" aren't two words shared with "পূজামণ্ডপ".
   const left = [...long];
   let shared = 0;
+  let own = 0;
   for (const w of short) {
-    const i = left.findIndex((x) => x === w);
-    const j = i >= 0 ? i : left.findIndex((x) => sameWord(w, x));
+    const i = left.findIndex((v) => v === w);
+    const j = i >= 0 ? i : left.findIndex((v) => sameWord(w, v));
     if (j < 0) continue;
+    if (!common.has(w) || !common.has(left[j])) own++;
     left.splice(j, 1);
     shared++;
   }
-  return shared >= 2 && shared / short.length >= 0.5;
+  return shared >= 2 && shared / short.length >= 0.5 && (own >= 1 || (shared >= 4 && shared === short.length));
 }
 
 /** A headline story's subjects: its lead's title first, then the rest of its headlines'. */

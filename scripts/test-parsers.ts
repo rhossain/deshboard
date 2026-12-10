@@ -1417,6 +1417,17 @@ test("page posts: one story told two ways, or grown since it was posted, isn't p
   assert.ok(sameSubject(w("দুর্গাপূজায় নাশকতার আশঙ্কা নেই"), w("দুর্গাপূজা ঘিরে নাশকতার শঙ্কা নেই: ডিএমপি কমিশনার")));
   assert.ok(!sameSubject(w("মহাষষ্ঠীর পূজার মধ্য দিয়ে শুরু হলো দুর্গাপূজা"), w("দুর্গাপূজায় ফেসবুকে গুজব রোধে তৎপর এসআরবি")), "পূজা and দুর্গাপূজা aren't two shared words");
   assert.ok(!sameSubject(w("দুর্গাপূজা ঘিরে কেনাকাটা জমজমাট"), w("দুর্গাপূজা ঘিরে কঠোর নিরাপত্তা")), "ঘিরে says nothing");
+  // Words the news is full of don't make two stories one (page-posts.ts COMMON), nor do dates.
+  assert.ok(!sameSubject(w("মাইকে ঘোষণা দিয়ে কার্যক্রম নিষিদ্ধ আওয়ামী লীগের হামলা"), w("কারাগারে অসুস্থ হয়ে কার্যক্রম নিষিদ্ধ আওয়ামী লীগ নেতার মৃত্যু")), "a party's stock phrase");
+  assert.ok(!sameSubject(w("হাম উপসর্গে আরও ২ জনের মৃত্যু"), w("ডেঙ্গুতে আরও ৩ জনের মৃত্যু")), "two tolls");
+  assert.ok(!sameSubject(w("রাজধানীতে ডিএমপির অভিযানে গ্রেপ্তার ৪৮১"), w("রাজধানীতে সাবেক এমপি সোহেল হাজারী গ্রেপ্তার")), "এমপি isn't in ডিএমপি");
+  assert.ok(!sameSubject(w("সাবেক সংসদ সদস্য সোহেল হাজারী গ্রেপ্তার"), w("সাবেক সংসদ সদস্য একরামুল ও তার স্ত্রীর বিরুদ্ধে দুদকের মামলা")), "two former MPs");
+  assert.ok(!sameSubject(w("টিভিতে আজকের খেলা (১০ ডিসেম্বর, ২০২৬)"), w("নামাজের সময়সূচি - ১০ ডিসেম্বর ২০২৬")), "a date");
+  assert.ok(!sameSubject(w("বিশ্ববাজারে স্বর্ণের দামে বড় পতন"), w("বিশ্ববাজারে আরও কমল জ্বালানি তেলের দাম")), "two prices");
+  assert.ok(sameSubject(w("ইউপি নির্বাচনের প্রথম ধাপের তফশিল ঘোষণা আজ"), w("প্রথম ধাপে ইউপি নির্বাচনের তফসিল ঘোষণা, ভোট ২১ জানুয়ারি")));
+  assert.ok(sameSubject(w("ঢাবিতে বোমা হামলার হুমকি, বরিশাল থেকে তরুণ গ্রেপ্তার"), w("ঢাকা বিশ্ববিদ্যালয়ে বোমা হামলার ‘হুমকিদাতা’ গ্রেপ্তার")));
+  assert.ok(!sameSubject(w("কারাগারে কার্যক্রম নিষিদ্ধ আওয়ামী লীগ নেতার মৃত্যু"), w("হত্যাচেষ্টা মামলায় কার্যক্রম নিষিদ্ধ আওয়ামী লীগ নেতা নূহ-উল-আলম লেনিন কারাগারে")), "a stock phrase and a place");
+  assert.ok(sameSubject(w("পুলিশের সঙ্গে বিএনপি নেতাকর্মীদের সংঘর্ষ, আহত ১০"), w("বিএনপি নেতাকর্মীদের সঙ্গে পুলিশের সংঘর্ষে আহত ১৫, আটক ৩")), "common words, but the whole title");
   assert.equal(titleSubjects(["ক খগ ঘঙ চছ", "ক খগ ঘঙ চছ", "চছ জঝ টঠ"]).length, 2, "the same words once");
 
   // Today's case: the 12:00 video post's story, and at 17:30 another channel's grouping of the same thing.

@@ -112,19 +112,27 @@ const JUDGE = `You decide whether a news story has a new development since a new
 
 You are given what the bulletin said, and the headlines outlets have published on the story since. A new development is a new fact or event: someone arrested, charged, freed or sentenced; deaths, injuries or another figure changed; a body found; a decision, order or verdict announced; a resignation; a strike called or called off; an official response; a match result. It is not the same facts in other words, another outlet's version of them, a synonym, background, analysis or a question in a headline.
 
+First see that the headlines are about the story the bulletin told at all. They were matched to it by their words, and words mislead: another person arrested, another district's toll, another party's rally are different stories, however many words they share. If the headlines are about a different event, reply {"same": false} and nothing else.
+
 Judge from the headlines only; add nothing from your own knowledge. When unsure, it is not new.
 
-Reply with one JSON object and nothing else: {"new": true or false, "pick": the number of the headline that best reports the new development, "what": "the new development in Bangla, at most 10 words"}. With "new": false, "pick" is 0 and "what" is "".`;
+Otherwise reply with one JSON object and nothing else: {"same": true, "new": true or false, "pick": the number of the headline that best reports the new development, "what": "the new development in Bangla, at most 10 words"}. With "new": false, "pick" is 0 and "what" is "".`;
 
-/** The judge's reading of a told story: the new report and what is new, or null when it found nothing new. */
+/**
+ * The judge's reading of a told story: the new report and what is new; `different` when the headlines turned out to
+ * be another story altogether (the words matched, the events don't), which is then no update but a story of its own;
+ * null when it found nothing new.
+ */
 export interface UpdateJudgement {
   item: NewsItem;
   what: string;
+  different?: true;
 }
 
 /**
  * Whether a told story (bulletin-pick.ts updateCandidate) has a new development in the reports since its telling,
- * as Claude reads their headlines against what the bulletin said. Not new when the reply isn't the JSON asked for;
+ * as Claude reads their headlines against what the bulletin said, or whether they are a different story after all.
+ * Not new when the reply isn't the JSON asked for;
  * the API's errors are thrown, for the run to note.
  */
 export async function judgeUpdate(candidate: UpdateCandidate, options: ScriptOptions): Promise<UpdateJudgement | null> {
@@ -134,12 +142,13 @@ export async function judgeUpdate(candidate: UpdateCandidate, options: ScriptOpt
   const told = [`Headline: ${last.headline}`, ...(last.script ? [`Said: ${last.script}`] : [])].join("\n");
   const list = fresh.map((it, i) => `${i + 1}. ${it.title} (${it.sourceName ?? it.sourceId})`).join("\n");
   const reply = await claude(JUDGE, [{ role: "user", content: `The bulletin said:\n${told}\n\nHeadlines since:\n${list}` }], 200, options);
-  let parsed: { new?: unknown; pick?: unknown; what?: unknown };
+  let parsed: { same?: unknown; new?: unknown; pick?: unknown; what?: unknown };
   try {
     parsed = JSON.parse(reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1)) as typeof parsed;
   } catch {
     return null;
   }
+  if (parsed.same === false) return { item: fresh[0], what: "", different: true };
   if (parsed.new !== true) return null;
   const pick = Number(parsed.pick);
   const item = Number.isInteger(pick) && pick >= 1 && pick <= fresh.length ? fresh[pick - 1] : fresh[0];

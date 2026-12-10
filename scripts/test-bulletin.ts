@@ -333,6 +333,9 @@ test("the picker takes a judged update in its place, credits what is new, and no
   const judged = new Map<string, UpdateVerdict>([[recovered.id, { item: newsItem, what: "তিনজনের মরদেহ উদ্ধার" }]]);
   // Not judged new: left out, as any told story.
   assert.deepEqual(ids(pickBulletin([recovered, ...fresh], { now: NOW, count: 5, since, told: [toldClash()] }).picks), ["n1", "n2"]);
+  // Judged another story than the one told (the words matched, the events don't): picked as any untold story, no update.
+  const other = pickBulletin([recovered, ...fresh], { now: NOW, count: 5, since, told: [toldClash()], unrelated: new Set([recovered.id]) }).picks;
+  assert.ok(ids(other).includes("r") && !other.some((c) => c.followUpOf));
   const { picks } = pickBulletin([recovered, ...fresh], { now: NOW, count: 5, since, told: [toldClash()], updates: judged });
   assert.deepEqual(ids(picks), ["n1", "r", "n2"]);
   const update = picks[1];
@@ -571,6 +574,9 @@ async function scripts() {
     assert.equal(await judgeUpdate(c, { apiKey: "k", fetchImpl: services("I think so") }), null);
     // A pick out of range: the newest report.
     assert.equal((await judgeUpdate(c, { apiKey: "k", fetchImpl: services({ new: true, pick: 40, what: "" }) }))?.item, c.fresh[0]);
+    // The words matched, the events don't: another story, not an update.
+    assert.equal((await judgeUpdate(c, { apiKey: "k", fetchImpl: services({ same: false }) }))?.different, true);
+    assert.match(String(seen[0].body.system), /different event/);
   });
 
   await test("an update's script is asked for what is new since the earlier bulletin", async () => {

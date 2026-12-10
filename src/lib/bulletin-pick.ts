@@ -3,7 +3,8 @@
  * (`since`), by the Page's own cautions (page-posts.ts: three outlets or more, nothing sensitive, no opinion), at
  * most two from a section and no story twice. A story an earlier bulletin told (`told`) comes back only as an
  * update: when three outlets or more have reported it since and a reader (judgeUpdate) finds a new development in
- * those reports, and then from the report of what is new. The headline credited is the story's lead: a bulletin needs an article to read, not a picture.
+ * those reports, and then from the report of what is new; a story that reader finds to be another one altogether
+ * (the words matched, the events don't) is picked as an untold one. The headline credited is the story's lead: a bulletin needs an article to read, not a picture.
  */
 import type { Category } from "./categories";
 import { isSensitive, type PostChoice, sameStory, storySection, storySubjects, titleSubjects } from "./page-posts";
@@ -37,6 +38,11 @@ export interface BulletinPickOptions {
   told?: ToldStory[];
   /** Told stories with news since (by story id), as judged: they come back as updates, from the report of the news. */
   updates?: Map<string, UpdateVerdict>;
+  /**
+   * Stories (their ids) that matched a told story by their words and were judged a different story: they are picked
+   * as any untold story is.
+   */
+  unrelated?: Set<string>;
 }
 
 /** A story of an earlier bulletin, as much of it as the picker compares (a BulletinStory has it all, but `at`). */
@@ -122,7 +128,7 @@ export function updateCandidates(stories: Story[], told: ToldStory[], { now, max
 }
 
 /** `stories` most covered first (page-posts.ts pageStories). The picks, in that order, and the runners-up. */
-export function pickBulletin(stories: Story[], { now, count, exclude, freshMs = BULLETIN_FRESH_MS, since, told = [], updates }: BulletinPickOptions): { picks: BulletinChoice[]; alternatives: BulletinChoice[] } {
+export function pickBulletin(stories: Story[], { now, count, exclude, freshMs = BULLETIN_FRESH_MS, since, told = [], updates, unrelated }: BulletinPickOptions): { picks: BulletinChoice[]; alternatives: BulletinChoice[] } {
   const picks: BulletinChoice[] = [];
   const alternatives: BulletinChoice[] = [];
   const perSection = new Map<Category, number>();
@@ -133,7 +139,7 @@ export function pickBulletin(stories: Story[], { now, count, exclude, freshMs = 
   // outlets back it now (for an update, those reporting since its last telling).
   const known = stories.map((story, i) => {
     const words = storySubjects(story);
-    const tellings = told.length ? toldAs(story, told, words) : [];
+    const tellings = told.length && !unrelated?.has(story.id) ? toldAs(story, told, words) : [];
     const verdict = tellings.length ? updates?.get(story.id) : undefined;
     const candidate = verdict ? updateCandidate(story, tellings) : null;
     const update = verdict && candidate ? { ...verdict, since: candidate.since, outlets: candidate.outlets } : null;
