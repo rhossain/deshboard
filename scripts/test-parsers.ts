@@ -61,6 +61,7 @@ import {
   dueSlot,
   headlinesMessage,
   headlinesRecord,
+  isRoutine,
   isSensitive,
   pickHeadlines,
   parseSlots,
@@ -1503,6 +1504,30 @@ test("page posts: the same news again only after 8 hours, and only with newer re
   // With no ruling, only a story in the news again in a big way comes back: eight outlets since.
   const many = "ghijklmn".split("").map((x) => hi(x, "দুর্গাপূজায় নাশকতার শঙ্কা নেই, জানালেন ডিএমপি কমিশনার", 9));
   assert.equal(pickStory([story([...first, ...many], t(10))], at10)?.followUpOf, new Date(t(1)).toISOString());
+});
+
+test("page posts: the daily round (the same title every day with the day's numbers) is left out", () => {
+  const day = (d: number, ...titles: string[]) => ({ day: `2026-12-0${d}`, subjects: titleSubjects(titles) });
+  const at = Date.parse("2026-12-07T10:00:00Z");
+  const told = [
+    day(5, "১০ জেলায় ১৩১ প্লাটুন বিজিবি মোতায়েন", "হাম উপসর্গে আরও ৫ মৃত্যু", "প্রথম ধাপের ইউপি নির্বাচনের তফসিল ঘোষণা বৃহস্পতিবার"),
+    day(6, "ঢাকাসহ ৮ জেলায় ১২৬ প্লাটুন বিজিবি মোতায়েন", "ইউপি নির্বাচনে মনোনয়নপত্র জমা শুরু"),
+  ];
+  const routine = (title: string, days = told) => isRoutine(titleSubjects([title]), days, at);
+  assert.ok(routine("দেশের ৮ জেলায় ১২৬ প্লাটুন বিজিবি মোতায়েন"), "told two days running, numbers aside");
+  assert.ok(!routine("হাম উপসর্গে আরও ৭ মৃত্যু"), "told on one day only");
+  assert.ok(!routine("ইউপি নির্বাচনে প্রতীক বরাদ্দ, প্রচার শুরু"), "a running story's titles change");
+  assert.ok(!routine("বিজিবির গুলিতে সীমান্তে চোরাকারবারি নিহত"));
+  // Today's own telling and one too long ago don't count.
+  assert.ok(!routine("৮ জেলায় ১২৬ প্লাটুন বিজিবি মোতায়েন", [told[1], day(7, "৯ জেলায় ১২৫ প্লাটুন বিজিবি মোতায়েন"), day(2, "৯ জেলায় ১২৫ প্লাটুন বিজিবি মোতায়েন")]));
+  // The pickers leave it out: posted on the 5th and the 6th, not again on the 7th.
+  const hi = (source: string) => item(source, "ঢাকাসহ ৯ জেলায় ১২৫ প্লাটুন বিজিবি মোতায়েন", { publishedAt: new Date(at - 3600_000).toISOString(), category: "national" });
+  const items = [hi("a"), hi("b"), hi("c")];
+  const story: Story = { id: items[0].link, lead: items[0], items, outlets: 3, latest: items[0].publishedAt, heat: 5 };
+  const posted = (d: number): PostRecord => ({ kind: "slot", content: "news", at: `2026-12-0${d}T10:00:00Z`, title: "", link: "", sourceId: "z", category: "national", keys: [`k${d}`], words: [], subjects: told[d - 5].subjects, mode: "on" });
+  const options = { now: at, at, hasPicture: () => true };
+  assert.ok(pickStory([story], { ...options, history: [posted(6)] }), "after one day it still goes out");
+  assert.equal(pickStory([story], { ...options, history: [posted(5), posted(6)] }), null);
 });
 
 test("post checks: titles, meta tags, picture sizes and gaps in text", () => {

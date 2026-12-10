@@ -11,7 +11,10 @@ import {
   FOLLOW_UP_CHANNELS_UNJUDGED,
   type FollowUpOptions,
   followUpSources,
+  isRoutine,
   shownTitle,
+  type ToldDay,
+  toldDays,
   type PostRecord,
   postableEntries,
   recentPosts,
@@ -124,8 +127,10 @@ const subjects = (story: VideoStory) => titleSubjects(story.videos.map((v) => un
  * Whether a story can be posted, and with which of its videos (postableEntries): nothing sensitive in any of its
  * titles, and not posted lately, or posted 8 hours ago or more and reported by more channels since (a follow-up).
  */
-function postable(story: VideoStory, recent: PostRecord[], at: number, o: FollowUpOptions = {}) {
+function postable(story: VideoStory, recent: PostRecord[], at: number, o: FollowUpOptions = {}, told: ToldDay[] = []) {
   if (story.videos.some((v) => isSensitive(unmaskTitle(v.title)))) return null;
+  // The daily round (page-posts.ts isRoutine): the same title every day with the day's numbers.
+  if (told.length && isRoutine(subjects(story), told, at)) return null;
   const ruling = o.rulings?.get(story.id);
   // Ruled another story than the post its words matched: postable whole, as any story not posted yet.
   if (ruling === "different") return { story, followUpOf: undefined, earlier: undefined };
@@ -176,9 +181,10 @@ export function pickVideo(stories: VideoStory[], options: VideoPickOptions): Vid
   if (tooClose(history, at)) return null;
   const recent = recentPosts(history, at);
   const last = lastCredited(history, ["video", "roundup"]);
+  const told = toldDays(history);
   for (const story of stories) {
     if (story.channels < MIN_CHANNELS || now - story.latest > FRESH_MS) continue;
-    const ok = postable(story, recent, at, options);
+    const ok = postable(story, recent, at, options, told);
     if (!ok) continue;
     const video = creditedVideo(ok.story, last, now, undefined, skip, ok.followUpOf ? options.updates?.get(story.id) : undefined);
     if (video) return choiceOf(story, video, ok);
@@ -197,6 +203,7 @@ export function pickRoundup(stories: VideoStory[], options: VideoPickOptions): V
   if (tooClose(history, at)) return [];
   const recent = recentPosts(history, at);
   const last = lastCredited(history, ["video", "roundup"]);
+  const told = toldDays(history);
   const previous = history.filter((p) => p.content === "roundup").map((p) => Date.parse(p.at));
   const since = Math.max(at - ROUNDUP_WINDOW_MS, ...previous.filter((t) => t < at));
 
@@ -211,7 +218,7 @@ export function pickRoundup(stories: VideoStory[], options: VideoPickOptions): V
   for (const single of [false, true]) {
     for (const story of stories) {
       if (cards.length >= ROUNDUP_CARDS) break;
-      const ok = fits(story, single) && !cards.some((c) => c.story === story) && postable(story, recent, at, options);
+      const ok = fits(story, single) && !cards.some((c) => c.story === story) && postable(story, recent, at, options, told);
       if (!ok || (ok.followUpOf && followUps >= CAROUSEL_FOLLOW_UPS)) continue;
       const words = subjects(story);
       if (taken.some((w) => sameStory(words, w))) continue;

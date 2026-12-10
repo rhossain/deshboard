@@ -463,13 +463,64 @@ export function sameSubject(a: string[], b: string[]): boolean {
   return shared >= 2 && shared / short.length >= 0.5 && (own >= 1 || (shared >= 4 && shared === short.length));
 }
 
+/**
+ * The daily round: news that comes every day in the same words with the day's numbers ("ঢাকাসহ ৮ জেলায় ১২৬ প্লাটুন বিজিবি
+ * মোতায়েন", "ডিএমপির অভিযানে ২৪ ঘণ্টায় গ্রেপ্তার ৫১৮", "হাম উপসর্গে আরও ৫ মৃত্যু", "টিভিতে আজকের খেলা"). Many outlets
+ * carry each, so each ranks high, and the repeat rule's one day never catches a thing that comes back a day later.
+ * A story is routine when its title, numbers and dates aside, was already told on ROUTINE_DAYS of the ROUTINE_WINDOW
+ * days before today: it is left out. It comes back by itself after a few days' rest (told two days in six, not six),
+ * and a person can always add it by hand.
+ */
+export const ROUTINE_DAYS = 2;
+export const ROUTINE_WINDOW = 4;
+/** Two frames are one when this much of their words (all of them, counted once) is shared... */
+const FRAME_SHARE = 0.75;
+/** ...and at least this many: a two-word frame is too little to go by. */
+const FRAME_WORDS = 3;
+
+/** A title's frame: its subject without its numbers and dates, the part that is the same every day. */
+export function frameOf(words: string[]): string[] {
+  const { dates } = wordLists();
+  return [...new Set(words.filter((w) => !/^\d/.test(w) && !dates.has(w)))];
+}
+
+/** Whether two frames are the same title but for a word: a running story's titles change far more from day to day. */
+export function sameFrame(a: string[], b: string[]): boolean {
+  const shared = a.filter((w) => b.includes(w)).length;
+  return shared >= FRAME_WORDS && shared / (a.length + b.length - shared) >= FRAME_SHARE;
+}
+
+/** What was told on one Dhaka day ("2026-12-09"): its titles' subjects (titleSubjects, or a PostRecord's). */
+export interface ToldDay {
+  day: string;
+  subjects: string[][];
+}
+
+/** Whether a story (its subjects) is the daily round: told on ROUTINE_DAYS of the ROUTINE_WINDOW days before `at`. */
+export function isRoutine(subjects: string[][], told: ToldDay[], at: number): boolean {
+  const today = dhakaDay(at);
+  const from = dhakaDay(at - ROUTINE_WINDOW * 86_400_000);
+  const frames = subjects.map(frameOf).filter((f) => f.length >= FRAME_WORDS);
+  if (!frames.length) return false;
+  const days = new Set<string>();
+  for (const t of told) {
+    if (t.day >= today || t.day < from || days.has(t.day)) continue;
+    if (t.subjects.some((s) => { const f = frameOf(s); return frames.some((x) => sameFrame(x, f)); })) days.add(t.day);
+  }
+  return days.size >= ROUTINE_DAYS;
+}
+
+/** The Page's posts as days of what was told, for isRoutine (the history kept is long enough: HISTORY_MS). */
+export const toldDays = (history: PostRecord[]): ToldDay[] =>
+  history.map((p) => ({ day: dhakaDay(p.at), subjects: [p.words, ...(p.subjects ?? [])].filter((w) => w.length) }));
+
 /** A headline story's subjects: its lead's title first, then the rest of its headlines'. */
 export const storySubjects = (story: Story) => titleSubjects([story.lead.title, ...story.items.map((it) => it.title)]);
 
 /**
  * The next story to post, from `stories` (pageStories), or null when none passes: fresh, not posted in the last day
- * (none of its headlines, nor its subject), nothing sensitive in any of its headlines, its section not over its
- * daily cap, and a headline with a picture to link to. The most covered lately wins (Story.heat), less so when its
+ * (none of its headlines, nor its subject), nothing sensitive in any of its headlines, not the daily round (isRoutine),
+ * its section not over its daily cap, and a headline with a picture to link to. The most covered lately wins (Story.heat), less so when its
  * section had the post before.
  */
 export function pickStory(stories: Story[], options: PickOptions): PostChoice | null {
@@ -485,6 +536,7 @@ export function pickStory(stories: Story[], options: PickOptions): PostChoice | 
 
   if (tooClose(history, at)) return null;
   if (breaking && today.filter((p) => p.kind === "breaking").length >= BREAKING_PER_DAY) return null;
+  const told = toldDays(history);
 
   let best: { pick: PostChoice; score: number } | null = null;
   for (const story of stories) {
@@ -497,6 +549,7 @@ export function pickStory(stories: Story[], options: PickOptions): PostChoice | 
     const category = storySection(story);
     if ((perSection.get(category) ?? 0) >= (SECTION_CAPS[category] ?? DEFAULT_CAP)) continue;
     if (story.items.some((it) => isSensitive(it.title))) continue;
+    if (isRoutine(storySubjects(story), told, at)) continue;
     const postable = postableItems(recent, at, story, options);
     if (!postable) continue;
 
@@ -597,6 +650,7 @@ export function pickHeadlines(stories: Story[], options: PickOptions): PostChoic
   let followUps = 0;
   if (tooClose(history, at)) return [];
   const recent = recentPosts(history, at);
+  const told = toldDays(history);
   const cards: PostChoice[] = [];
   const used = new Set<string>();
   const perSection = new Map<Category, number>();
@@ -611,6 +665,7 @@ export function pickHeadlines(stories: Story[], options: PickOptions): PostChoic
     if (section === "opinion" || (perSection.get(section) ?? 0) >= CAROUSEL_PER_SECTION) continue;
     if (story.items.some((it) => isSensitive(it.title))) continue;
     const words = storySubjects(story);
+    if (isRoutine(words, told, at)) continue;
     const postable = postableItems(recent, at, story, options);
     if (!postable || subjects.some((w) => sameStory(words, w))) continue;
     if (postable.followUpOf && followUps >= CAROUSEL_FOLLOW_UPS) continue;

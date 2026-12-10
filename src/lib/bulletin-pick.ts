@@ -1,13 +1,13 @@
 /**
  * Which stories a bulletin takes (docs/bulletin.md): the most covered ones of the time since the bulletin before
  * (`since`), by the Page's own cautions (page-posts.ts: three outlets or more, nothing sensitive, no opinion), at
- * most two from a section and no story twice. A story an earlier bulletin told (`told`) comes back only as an
+ * most two from a section, no story twice, and not the daily round (the same title every day with the day's numbers). A story an earlier bulletin told (`told`) comes back only as an
  * update: when three outlets or more have reported it since and a reader (judgeUpdate) finds a new development in
  * those reports, and then from the report of what is new; a story that reader finds to be another one altogether
  * (the words matched, the events don't) is picked as an untold one. The headline credited is the story's lead: a bulletin needs an article to read, not a picture.
  */
 import type { Category } from "./categories";
-import { isSensitive, type PostChoice, sameStory, storySection, storySubjects, titleSubjects } from "./page-posts";
+import { isRoutine, isSensitive, type PostChoice, sameStory, storySection, storySubjects, titleSubjects, type ToldDay } from "./page-posts";
 import { itemTime, type Story } from "./stories";
 import type { NewsItem } from "./types";
 
@@ -43,6 +43,11 @@ export interface BulletinPickOptions {
    * as any untold story is.
    */
   unrelated?: Set<string>;
+  /**
+   * What the bulletins of the last days told, day by day: a story that is the daily round (page-posts.ts isRoutine:
+   * the same title every day with the day's numbers) is left out.
+   */
+  days?: ToldDay[];
 }
 
 /** A story of an earlier bulletin, as much of it as the picker compares (a BulletinStory has it all, but `at`). */
@@ -128,7 +133,7 @@ export function updateCandidates(stories: Story[], told: ToldStory[], { now, max
 }
 
 /** `stories` most covered first (page-posts.ts pageStories). The picks, in that order, and the runners-up. */
-export function pickBulletin(stories: Story[], { now, count, exclude, freshMs = BULLETIN_FRESH_MS, since, told = [], updates, unrelated }: BulletinPickOptions): { picks: BulletinChoice[]; alternatives: BulletinChoice[] } {
+export function pickBulletin(stories: Story[], { now, count, exclude, freshMs = BULLETIN_FRESH_MS, since, told = [], updates, unrelated, days = [] }: BulletinPickOptions): { picks: BulletinChoice[]; alternatives: BulletinChoice[] } {
   const picks: BulletinChoice[] = [];
   const alternatives: BulletinChoice[] = [];
   const perSection = new Map<Category, number>();
@@ -161,6 +166,7 @@ export function pickBulletin(stories: Story[], { now, count, exclude, freshMs = 
     if (section === "opinion") continue;
     if (story.items.some((it) => isSensitive(it.title))) continue;
     if (subjects.some((w) => sameStory(words, w))) continue;
+    if (days.length && isRoutine(words, days, now)) continue;
     const last = tellings.reduce<ToldStory | undefined>((a, t) => (!a || (t.at ?? 0) >= (a.at ?? 0) ? t : a), undefined);
     const choice: BulletinChoice = update
       ? { story, item: update.item, outlets, followUpOf: new Date(update.since).toISOString(), ...(last?.script ? { told: last.script } : {}), ...(update.what ? { what: update.what } : {}) }

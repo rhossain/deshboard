@@ -137,6 +137,13 @@ in a big way: **8 more outlets** (4 channels). Rulings are kept in `.social/foll
 story and its reports since, so a draft refreshed every run asks once. The run's log says what was ruled ("Follow-up:
 posted before, 6 reports since: … → nothing new"), and its note says when a post is a follow-up.
 
+**The daily round.** Some news comes every day in the same words with the day's numbers: "৮ জেলায় ১২৬ প্লাটুন বিজিবি
+মোতায়েন", "ডিএমপির অভিযানে ২৪ ঘণ্টায় গ্রেপ্তার ৫১৮", "হাম উপসর্গে আরও ৫ মৃত্যু", "টিভিতে আজকের খেলা". Every outlet carries
+it, so it ranks high every day, and the repeat rule's 24 hours never catch what comes back a day later. A story whose
+title, numbers and dates aside, was already posted on **two of the four days before** is left out (`isRoutine` in
+`src/lib/page-posts.ts`; the titles must be the same but for a word, so a running story, whose titles change from day
+to day, isn't caught). After a few days' rest it goes out again. It can always be added by hand in the admin.
+
 ```
 গাজীপুরে বকেয়া বেতনের দাবিতে শ্রমিকদের মহাসড়ক অবরোধ
 

@@ -37,7 +37,8 @@ import type { GraphAccess } from "../src/lib/facebook-graph";
 import { durationOf, makeStoryCut, makeWebCopy, type RenderedScene, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
 import { putObject, r2FromEnv } from "../src/lib/r2";
 import { DATA_DIR, type PackedFeed, unpackFeed } from "../src/lib/packed";
-import { pageStories } from "../src/lib/page-posts";
+import { pageStories, ROUTINE_WINDOW, titleSubjects, type ToldDay } from "../src/lib/page-posts";
+import { dhakaDay } from "../src/components/time";
 import { apiAccessFromEnv, type Db, fromApi } from "../src/lib/social-db";
 import { queueSettings } from "../src/lib/social-settings";
 import { readSettings, recordRun } from "../src/lib/social-store";
@@ -105,6 +106,11 @@ async function plan(db: Db): Promise<void> {
     const before = bulletinSlots(at, times).filter((t) => t < at).pop() ?? at - 24 * 3600_000;
     const since = before - settings.bulletinLeadMinutes * 60_000;
     const ranked = pageStories(board.results.flatMap((r) => r.items), now);
+    // What the bulletins of the last days told, for the daily round (the same title every day with new numbers).
+    const earlier = await listBulletins(db, { from: new Date(now - (ROUTINE_WINDOW + 1) * 86_400_000).toISOString(), to: new Date(now).toISOString(), limit: 200 });
+    const days: ToldDay[] = earlier
+      .filter((b) => !["skipped", "failed", "rejected"].includes(b.status))
+      .map((b) => ({ day: dhakaDay(b.scheduledAt), subjects: titleSubjects(b.stories.flatMap((s) => [s.headline, s.short])) }));
     // A told story still being reported comes back only if Claude reads a new development in the reports since.
     const updates = new Map<string, UpdateVerdict>();
     const unrelated = new Set<string>();
@@ -121,7 +127,7 @@ async function plan(db: Db): Promise<void> {
         }
       }
     }
-    const { picks, alternatives } = pickBulletin(ranked, { now, count: settings.bulletinStories, since, told, updates, unrelated });
+    const { picks, alternatives } = pickBulletin(ranked, { now, count: settings.bulletinStories, since, told, updates, unrelated, days });
     if (picks.length < 3) {
       say(`- ${clockBn(at)}: too few fresh stories for a bulletin (${picks.length}); the next run tries again`);
       continue;
