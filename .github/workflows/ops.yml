@@ -31,6 +31,7 @@ on:
           - d1-backup         # exports the database with SOCIAL_DB_TOKEN, as the deploy's daily backup does, as this run's artifact
           - fb-token-check    # whose token FB_PAGE_TOKEN is, its scopes and expiry
           - ig-check          # the Instagram account connected to the Page, whether the token may post to it, its allowance
+          - yt-check          # the channel YT_REFRESH_TOKEN signs in to, and whether it may upload; uploads nothing
           - bulletin-try      # makes one video bulletin from the live board (scripts, voice, render) and sends it to Telegram; posts nothing (arg: stories, 3 to 6)
       arg:
         description: "Argument for the task (access-setup: the Zero Trust team name, e.g. bartaboard; d1-query: the SQL; bulletin-try: how many stories)"
@@ -337,6 +338,33 @@ jobs:
           else
             echo "No Instagram account is connected to the Page yet (docs/instagram.md, Setting up)." | tee -a "$REPORT"
           fi
+
+      # YouTube (docs/bulletin.md): signs in with YT_CLIENT_ID, YT_CLIENT_SECRET and YT_REFRESH_TOKEN as the bulletin
+      # run does, then asks which channel that is (it must be Bartaboard's, not the owner's own) and what the sign-in
+      # may do (the youtube scope uploads and deletes). Reads only.
+      - name: yt-check
+        if: inputs.task == 'yt-check'
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: |
+          for v in YT_CLIENT_ID YT_CLIENT_SECRET YT_REFRESH_TOKEN; do
+            [ -n "${!v}" ] && echo "✓ $v is set" || echo "✗ $v is missing"
+          done | tee -a "$REPORT"
+          got=$(curl -sS https://oauth2.googleapis.com/token \
+            --data-urlencode "client_id=$YT_CLIENT_ID" --data-urlencode "client_secret=$YT_CLIENT_SECRET" \
+            --data-urlencode "refresh_token=$YT_REFRESH_TOKEN" --data-urlencode "grant_type=refresh_token")
+          AT=$(echo "$got" | jq -r '.access_token // empty')
+          if [ -z "$AT" ]; then
+            echo "✗ Google refused the sign-in: $(echo "$got" | jq -c '{error, error_description}')" | tee -a "$REPORT"
+            exit 1
+          fi
+          echo "✓ signed in" | tee -a "$REPORT"
+          scope=$(curl -sS "https://oauth2.googleapis.com/tokeninfo?access_token=$AT" | jq -r '.scope // ""')
+          case " $scope " in *" https://www.googleapis.com/auth/youtube "*) echo "✓ may upload and delete (youtube scope)" ;; *) echo "✗ scope is '$scope', not https://www.googleapis.com/auth/youtube" ;; esac | tee -a "$REPORT"
+          echo "channel: $(curl -sS -H "Authorization: Bearer $AT" "https://www.googleapis.com/youtube/v3/channels?part=snippet,status,statistics&mine=true" \
+            | jq -c '{channels: [.items[]? | {id, title: .snippet.title, handle: .snippet.customUrl, privacyStatus: .status.privacyStatus, longUploads: .status.longUploadsStatus, videos: .statistics.videoCount}], error: .error.message}')" | tee -a "$REPORT"
 
       # One bulletin, start to finish, with the real services (docs/bulletin.md): stories from the live board, a
       # script for each from its article (Claude), the voice (ElevenLabs), the render (Chrome and ffmpeg, both on the
