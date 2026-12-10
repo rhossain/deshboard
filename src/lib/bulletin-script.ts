@@ -10,6 +10,7 @@
 import { load } from "cheerio";
 import { type BulletinStory, type BulletinVisual, MAX_SCRIPT_CHARS, visualOf } from "./bulletin";
 import type { UpdateCandidate } from "./bulletin-pick";
+import { sameStory, titleSubjects } from "./page-posts";
 import type { NewsItem } from "./types";
 
 export { visualOf };
@@ -364,4 +365,57 @@ export async function writeScript(story: BulletinStory, options: ScriptOptions):
     written: true,
     warnings: [...(moved ? [`Written from ${from.source}'s report and credited to it (${unread.join("; ")}).`] : []), ...notes],
   };
+}
+
+/**
+ * A drafted bulletin's scripts: each story's is written (`write`: writeScript), and a story whose script can't be
+ * written (no article could be read, the reply wasn't usable, a figure the article lacks) gives way to the next
+ * runner-up whose can, in its place. A story with no script is its headline read out and nothing more, eight seconds
+ * of a bulletin, and there are runners-up for that. A runner-up is taken only if it keeps the bulletin's rules (no more
+ * than `perSection` from a section, no story twice); when none can be written, the story stays as its headline, and
+ * the notes say so. The stories that gave way go to the end of the runners-up, to be put back by hand.
+ */
+export async function writeScripts(
+  picks: BulletinStory[],
+  alternatives: BulletinStory[],
+  write: (story: BulletinStory) => Promise<ScriptResult>,
+  perSection = 2,
+): Promise<{ stories: BulletinStory[]; alternatives: BulletinStory[]; notes: string[] }> {
+  const stories: BulletinStory[] = [];
+  const notes: string[] = [];
+  const left = [...alternatives];
+  const gaveWay: BulletinStory[] = [];
+  const subjectsOf = (s: BulletinStory) => titleSubjects([s.headline, s.short]);
+  // Whether a runner-up fits beside the stories taken so far and the picks still to come.
+  const fits = (candidate: BulletinStory, at: number) => {
+    const others = [...stories, ...picks.slice(at + 1)];
+    return others.filter((o) => o.section === candidate.section).length < perSection && !others.some((o) => sameStory(subjectsOf(o), subjectsOf(candidate)));
+  };
+  for (const [i, pick] of picks.entries()) {
+    const first = await write(pick);
+    if (first.written) {
+      stories.push(first.story);
+      if (first.warnings.length) notes.push(`Story ${i + 1}: ${first.warnings.join(" ")}`);
+      continue;
+    }
+    let taken: ScriptResult | null = null;
+    for (let k = 0; k < left.length && !taken; k++) {
+      if (!fits(left[k], i)) continue;
+      const tried = await write(left[k]);
+      // One that can't be written either stays a runner-up; the next is tried.
+      if (tried.written) {
+        taken = tried;
+        left.splice(k, 1);
+      }
+    }
+    if (taken) {
+      stories.push(taken.story);
+      gaveWay.push(pick);
+      notes.push(`Story ${i + 1} is a runner-up ("${taken.story.headline}"): no script could be written for "${pick.headline}". ${first.warnings.join(" ")}${taken.warnings.length ? ` ${taken.warnings.join(" ")}` : ""}`);
+    } else {
+      stories.push(first.story);
+      notes.push(`Story ${i + 1} is its headline only, and no runner-up's script could be written either. ${first.warnings.join(" ")}`);
+    }
+  }
+  return { stories, alternatives: [...left, ...gaveWay], notes };
 }

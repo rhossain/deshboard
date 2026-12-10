@@ -14,7 +14,8 @@ import type { NewsItem } from "./types";
 /** A story is fresh while its latest report is this recent. */
 export const BULLETIN_FRESH_MS = 3 * 3600_000;
 const MIN_OUTLETS = 3;
-const PER_SECTION = 2;
+/** Stories from one section in a bulletin, at most. */
+export const PER_SECTION = 2;
 /** Runner-up stories kept beside the picks, to swap in. */
 const ALTERNATIVES = 6;
 /** Updates of stories told before, at most, in one bulletin: it is the news since the last one, not a recap. */

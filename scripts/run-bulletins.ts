@@ -21,9 +21,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { BULLETIN_TIMES, bulletinCaption, bulletinShortText, bulletinSpec, type BulletinStory, bulletinsToDraft, clockBn, draftStory, bulletinSlots } from "../src/lib/bulletin";
-import { pickBulletin, type ToldStory, type UpdateVerdict, updateCandidates } from "../src/lib/bulletin-pick";
+import { PER_SECTION, pickBulletin, type ToldStory, type UpdateVerdict, updateCandidates } from "../src/lib/bulletin-pick";
 import { bulletinStep, NEVER_FINISHED, REDRAFTS, stillWorthMaking } from "../src/lib/bulletin-queue";
-import { judgeUpdate, SCRIPT_MODEL, writeScript } from "../src/lib/bulletin-script";
+import { judgeUpdate, SCRIPT_MODEL, writeScript, writeScripts } from "../src/lib/bulletin-script";
 import { type Bulletin, type BulletinMedia, bulletinForSlot, getBulletin, insertBulletin, listBulletins, setChannel, updateBulletin } from "../src/lib/bulletin-store";
 import { findVoice, speak, VOICE_MODEL, VOICE_NAME } from "../src/lib/elevenlabs";
 import { graphFromEnv } from "../src/lib/facebook-graph";
@@ -132,21 +132,17 @@ async function plan(db: Db): Promise<void> {
       say(`- ${clockBn(at)}: too few fresh stories for a bulletin (${picks.length}); the next run tries again`);
       continue;
     }
-    const notes: string[] = [];
+    let notes: string[] = [];
     let stories: BulletinStory[] = picks.map(draftStory);
+    let spare: BulletinStory[] = alternatives.map(draftStory);
     const key = env.ANTHROPIC_API_KEY?.trim();
     if (!key) notes.push("No script writer (ANTHROPIC_API_KEY): the scripts are the headlines.");
     else {
-      const written: BulletinStory[] = [];
-      for (const [i, story] of stories.entries()) {
-        const r = await writeScript(story, { apiKey: key, model: env.BULLETIN_MODEL?.trim() || SCRIPT_MODEL, workspaceId: env.ANTHROPIC_WORKSPACE_ID?.trim() || undefined });
-        written.push(r.story);
-        if (!r.written) notes.push(`Story ${i + 1} is its headline only. ${r.warnings.join(" ")}`);
-        else if (r.warnings.length) notes.push(`Story ${i + 1}: ${r.warnings.join(" ")}`);
-      }
-      stories = written;
+      // A story whose script can't be written gives way to the next runner-up whose can (writeScripts).
+      const ask = { apiKey: key, model: env.BULLETIN_MODEL?.trim() || SCRIPT_MODEL, workspaceId: env.ANTHROPIC_WORKSPACE_ID?.trim() || undefined };
+      ({ stories, alternatives: spare, notes } = await writeScripts(stories, spare, (story) => writeScript(story, ask), PER_SECTION));
     }
-    const made = await insertBulletin(db, { kind: "slot", status: "draft", slot, scheduledAt: slot, stories, alternatives: alternatives.map(draftStory), note: notes.join(" ") || null, createdBy: "run" });
+    const made = await insertBulletin(db, { kind: "slot", status: "draft", slot, scheduledAt: slot, stories, alternatives: spare, note: notes.join(" ") || null, createdBy: "run" });
     if (!made) continue; // Another run drafted it meanwhile.
     await syncBulletinTelegram(db, made, tg, review);
     say(`- ${clockBn(at)}: drafted with ${stories.length} stories${notes.length ? ` (${notes.length} notes)` : ""}`);

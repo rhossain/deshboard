@@ -28,7 +28,7 @@ import { guard, stopBulletin, storiesOf } from "../src/lib/bulletin-admin";
 import { BULLETIN_FRESH_MS, MAX_UPDATES, pickBulletin, type ToldStory, updateCandidate, updateCandidates, type UpdateVerdict } from "../src/lib/bulletin-pick";
 import { bulletinStep, LATE_MS, MANUAL_STALE_MS, RENDER_LIMIT_MS, stillWorthMaking } from "../src/lib/bulletin-queue";
 import { followUpJudge, ruleOnPicks } from "../src/lib/follow-up-judge";
-import { articleText, figures, judgeUpdate, parseDraft, scaled, SCRIPT_WORDS, spelled, unsupportedFigures, visualOf, writeScript } from "../src/lib/bulletin-script";
+import { articleText, figures, judgeUpdate, parseDraft, scaled, SCRIPT_WORDS, spelled, unsupportedFigures, visualOf, writeScript, writeScripts } from "../src/lib/bulletin-script";
 import {
   approveBulletin,
   bulletinEditable,
@@ -229,6 +229,9 @@ function story(id: string, title: string, category: NewsItem["category"], outlet
   const items = Array.from({ length: outlets }, (_, i) => ({ ...item(i ? `${title} (${i})` : title, `${id}-o${i}`, `Outlet ${i}`, category), link: `https://example.com/${id}/${i}`, publishedAt: at }));
   return { id: items[0].link, lead: items[0], items, outlets, heat: outlets, latest: at };
 }
+
+/** `story`, for where a test has a story of its own by that name. */
+const boardStory = story;
 
 test("the picker: fresh, covered, careful, two a section, no story twice", () => {
   const ranked = [
@@ -605,6 +608,36 @@ async function scripts() {
     const blind = followUpJudge({ ANTHROPIC_API_KEY: "k" }, undefined, services({ same: true, new: true, pick: 1, what: "" }))!;
     await ruleOnPicks(blind, () => [{ ...c, earlier: [] }], (x) => x, () => {});
     assert.equal(blind.options.rulings.size, 0);
+  });
+
+  await test("a story whose script can't be written gives way to the next runner-up whose can", async () => {
+    const st = (key: string, headline: string, section: BulletinStory["section"]): BulletinStory => {
+      const s = boardStory(key, headline, section);
+      return draftStory({ story: s, item: s.lead, outlets: s.outlets });
+    };
+    const picks = [st("p1", "পদ্মা সেতুতে টোল আদায়ে রেকর্ড", "national"), st("p2", "রিজার্ভ বেড়ে ৩০ বিলিয়ন ডলার", "business"), st("p3", "সিরিজ জিতল বাংলাদেশ", "sports")];
+    const spare = [st("a1", "পদ্মা সেতুতে টোলের রেকর্ড আদায়", "national"), st("a2", "বাজেটে শিক্ষায় বরাদ্দ বাড়ছে", "business"), st("a3", "মেট্রোরেলের নতুন সময়সূচি", "national"), st("a4", "চট্টগ্রাম বন্দরে কনটেইনার জট", "national")];
+    const unwritable = new Set(["p2", "a2"]);
+    const asked: string[] = [];
+    const write = async (story: BulletinStory) => {
+      asked.push(story.key.split("/")[3]);
+      return unwritable.has(story.key.split("/")[3]) ? { story, written: false, warnings: ["No article could be read."] } : { story: { ...story, script: `লেখা: ${story.headline}।` }, written: true, warnings: [] };
+    };
+    const made = await writeScripts(picks, spare, write);
+    const ids = (list: BulletinStory[]) => list.map((s) => s.key.split("/")[3]);
+    // p2 has no script: a1 is p1's story again, a2 can't be written either, a3 takes its place.
+    assert.deepEqual(ids(made.stories), ["p1", "a3", "p3"]);
+    assert.deepEqual(asked, ["p1", "p2", "a2", "a3", "p3"]);
+    assert.ok(made.stories.every((s) => s.script.startsWith("লেখা")));
+    assert.deepEqual(ids(made.alternatives), ["a1", "a2", "a4", "p2"], "the story that gave way can be put back by hand");
+    assert.match(made.notes.join(" "), /Story 2 is a runner-up/);
+    // No runner-up whose script can be written: the headline stays, and the notes say so.
+    const none = await writeScripts(picks, [spare[1]], write);
+    assert.deepEqual(ids(none.stories), ["p1", "p2", "p3"]);
+    assert.match(none.notes.join(" "), /Story 2 is its headline only/);
+    // A runner-up that would be a third from its section isn't taken.
+    const full = await writeScripts([picks[0], st("p4", "ঢাকায় যানজট নিরসনে নতুন পরিকল্পনা", "national"), picks[1]], [spare[2]], write);
+    assert.deepEqual(ids(full.stories), ["p1", "p4", "p2"]);
   });
 
   await test("an update's script is asked for what is new since the earlier bulletin", async () => {
