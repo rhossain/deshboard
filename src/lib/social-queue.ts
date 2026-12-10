@@ -45,7 +45,10 @@ export function slotsToDraft(now: number, slots: Slot[], draftLead: number): (Sl
   return slotTimes(now, slots).filter((s) => now >= s.at - draftLead - RUN_SLACK_MS && now < s.at + MISSED_MS);
 }
 
-/** Blocks as sets, for leaving stories, outlets, sections, channels and words out of a pick. */
+/**
+ * Blocks as sets, for leaving stories, outlets, sections, channels and words out of a pick. Words are compared
+ * normalised (as page-posts.ts comparable): a blocked word is found whichever way a headline spells its য়.
+ */
 export function blockSets(blocks: Block[]) {
   const keys = new Set<string>();
   const outlets = new Set<string>();
@@ -58,10 +61,10 @@ export function blockSets(blocks: Block[]) {
       if (b.type === "outlet") outlets.add(b.value);
       else if (b.type === "section") sections.add(b.value);
       else if (b.type === "channel") channels.add(b.value);
-      else if (b.type === "word" && b.value.trim()) words.push(b.value.trim());
+      else if (b.type === "word" && b.value.trim()) words.push(b.value.trim().normalize("NFC"));
     }
   }
-  return { keys, outlets, sections, channels, words, hasWord: (text: string) => words.some((w) => text.includes(w)) };
+  return { keys, outlets, sections, channels, words, hasWord: (text: string) => words.some((w) => text.normalize("NFC").includes(w)) };
 }
 
 /** Two records about the same stories (what a refresh compares, to leave an unchanged draft alone). */

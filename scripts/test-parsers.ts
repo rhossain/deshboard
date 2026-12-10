@@ -1268,6 +1268,9 @@ test("page posts: sensitive headlines", () => {
   assert.ok(isSensitive("Student commits suicide in Rajshahi"));
   assert.ok(!isSensitive("প্রশ্নপত্র ফাঁসের অভিযোগে পরীক্ষা স্থগিত"));
   assert.ok(!isSensitive("Grape exports rise"));
+  // য় as one letter (U+09DF) and as য with a dot (U+09AF U+09BC): outlets use both.
+  assert.ok(isSensitive("বৃদ্ধকে কুপি\u09DFে হত্যা") && isSensitive("বৃদ্ধকে কুপি\u09AF\u09BCে হত্যা"), "either spelling of য়");
+  assert.ok(isSensitive("আজকের নামাজের সম\u09DFসূচি"));
 });
 
 test("page posts: the most covered fresh story, an outlet in turn, no repeats", () => {

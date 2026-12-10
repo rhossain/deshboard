@@ -73,8 +73,16 @@ const SENSITIVE_BN = [
 const SENSITIVE_EN =
   /\b(rape[ds]?|raping|gang-?rape|sexual|molest\w*|suicide|hang(ed|ing) (himself|herself)|hacked to death|behead\w*|acid attack|horoscope)\b/i;
 
+/**
+ * Text as it is compared: Unicode writes য়, ড় and ঢ় two ways (one letter, or the letter and a dot), and outlets use
+ * both. Normalised, the two are one, so "কুপিয়ে" is found however a headline spells it.
+ */
+export const comparable = (text: string) => text.normalize("NFC");
+const SENSITIVE_BN_WORDS = SENSITIVE_BN.map(comparable);
+
 export function isSensitive(title: string): boolean {
-  return SENSITIVE_BN.some((w) => title.includes(w)) || SENSITIVE_EN.test(title);
+  const text = comparable(title);
+  return SENSITIVE_BN_WORDS.some((w) => text.includes(w)) || SENSITIVE_EN.test(text);
 }
 
 /** One post the Page made (or planned, or, in a dry run, would have made). */
