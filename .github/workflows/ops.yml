@@ -31,7 +31,7 @@ on:
           - d1-backup         # exports the database with SOCIAL_DB_TOKEN, as the deploy's daily backup does, as this run's artifact
           - fb-token-check    # whose token FB_PAGE_TOKEN is, its scopes and expiry
           - ig-check          # the Instagram account connected to the Page, whether the token may post to it, its allowance
-          - yt-check          # the channel YT_REFRESH_TOKEN signs in to, and whether it may upload; uploads nothing
+          - yt-check          # the channel YT_REFRESH_TOKEN signs in to, whether it may upload, and how its latest uploads stand (received, processed, public); uploads nothing (arg: video ids, optional)
           - bulletin-try      # makes one video bulletin from the live board (scripts, voice, render) and sends it to Telegram; posts nothing (arg: stories, 3 to 6)
       arg:
         description: "Argument for the task (access-setup: the Zero Trust team name, e.g. bartaboard; d1-query: the SQL; bulletin-try: how many stories)"
@@ -348,6 +348,7 @@ jobs:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          ARG: ${{ inputs.arg }}
         run: |
           for v in YT_CLIENT_ID YT_CLIENT_SECRET YT_REFRESH_TOKEN; do
             [ -n "${!v}" ] && echo "✓ $v is set" || echo "✗ $v is missing"
@@ -365,6 +366,18 @@ jobs:
           case " $scope " in *" https://www.googleapis.com/auth/youtube "*) echo "✓ may upload and delete (youtube scope)" ;; *) echo "✗ scope is '$scope', not https://www.googleapis.com/auth/youtube" ;; esac | tee -a "$REPORT"
           echo "channel: $(curl -sS -H "Authorization: Bearer $AT" "https://www.googleapis.com/youtube/v3/channels?part=snippet,status,statistics&mine=true" \
             | jq -c '{channels: [.items[]? | {id, title: .snippet.title, handle: .snippet.customUrl, privacyStatus: .status.privacyStatus, longUploads: .status.longUploadsStatus, videos: .statistics.videoCount}], error: .error.message}')" | tee -a "$REPORT"
+          # The latest uploads (and any ids in arg): whether YouTube got the whole file, processed it, and made it public.
+          # status, processingDetails, fileDetails and suggestions are the owner's view; one unit per call.
+          uploads=$(curl -sS -H "Authorization: Bearer $AT" "https://www.googleapis.com/youtube/v3/channels?part=contentDetails&mine=true" | jq -r '.items[0].contentDetails.relatedPlaylists.uploads // empty')
+          ids=$(echo "${ARG//[^A-Za-z0-9_,-]/}" | tr ',' '\n')
+          if [ -n "$uploads" ]; then
+            ids="$ids"$'\n'"$(curl -sS -H "Authorization: Bearer $AT" "https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&maxResults=5&playlistId=$uploads" | jq -r '.items[]?.contentDetails.videoId')"
+          fi
+          ids=$(echo "$ids" | { grep -v '^$' || true; } | sort -u | paste -sd, -)
+          if [ -z "$ids" ]; then echo "uploads: none found" | tee -a "$REPORT"; exit 0; fi
+          curl -sS -H "Authorization: Bearer $AT" "https://www.googleapis.com/youtube/v3/videos?part=snippet,status,processingDetails,fileDetails,suggestions&id=$ids" \
+            | jq -c '.error.message // empty, (.items[]? | {id, title: .snippet.title, published: .snippet.publishedAt, upload: .status.uploadStatus, failure: .status.failureReason, rejection: .status.rejectionReason, privacy: .status.privacyStatus, publishAt: .status.publishAt, processing: .processingDetails.processingStatus, processingFailure: .processingDetails.processingFailureReason, progress: .processingDetails.processingProgress, fileSize: .fileDetails.fileSize, fileType: .fileDetails.fileType, container: .fileDetails.container, duration: .fileDetails.durationMs, videoStreams: .fileDetails.videoStreams, audioStreams: .fileDetails.audioStreams, errors: .suggestions.processingErrors, warnings: .suggestions.processingWarnings})' \
+            | sed 's/^/upload: /' | tee -a "$REPORT"
 
       # One bulletin, start to finish, with the real services (docs/bulletin.md): stories from the live board, a
       # script for each from its article (Claude), the voice (ElevenLabs), the render (Chrome and ffmpeg, both on the
