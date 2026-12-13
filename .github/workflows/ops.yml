@@ -32,6 +32,7 @@ on:
           - fb-token-check    # whose token FB_PAGE_TOKEN is, its scopes and expiry
           - ig-check          # the Instagram account connected to the Page, whether the token may post to it, its allowance
           - yt-check          # the channel YT_REFRESH_TOKEN signs in to, whether it may upload, and how its latest uploads stand (received, processed, public); uploads nothing (arg: video ids, optional)
+          - yt-test-upload    # uploads three private 10-second test videos through the API (plain settings, the bulletins' settings, the bulletins' own upload code), reports whether YouTube processes each, then deletes both
           - bulletin-try      # makes one video bulletin from the live board (scripts, voice, render) and sends it to Telegram; posts nothing (arg: stories, 3 to 6)
       arg:
         description: "Argument for the task (access-setup: the Zero Trust team name, e.g. bartaboard; d1-query: the SQL; bulletin-try: how many stories)"
@@ -378,6 +379,62 @@ jobs:
           curl -sS -H "Authorization: Bearer $AT" "https://www.googleapis.com/youtube/v3/videos?part=snippet,status,processingDetails,fileDetails,suggestions&id=$ids" \
             | jq -c '.error.message // empty, (.items[]? | {id, title: .snippet.title, published: .snippet.publishedAt, upload: .status.uploadStatus, failure: .status.failureReason, rejection: .status.rejectionReason, privacy: .status.privacyStatus, publishAt: .status.publishAt, processing: .processingDetails.processingStatus, processingFailure: .processingDetails.processingFailureReason, progress: .processingDetails.processingProgress, fileSize: .fileDetails.fileSize, fileType: .fileDetails.fileType, container: .fileDetails.container, duration: .fileDetails.durationMs, videoStreams: .fileDetails.videoStreams, audioStreams: .fileDetails.audioStreams, errors: .suggestions.processingErrors, warnings: .suggestions.processingWarnings})' \
             | sed 's/^/upload: /' | tee -a "$REPORT"
+
+      # Why API uploads stay at "Processing will begin shortly": the same small test video sent twice through the
+      # API, once with plain settings and once with the bulletins' settings (News, Bangla, AI label, scheduled),
+      # each watched for five minutes. Both are private and deleted at the end.
+      - name: yt-test-upload
+        if: inputs.task == 'yt-test-upload'
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
+          ffmpeg -loglevel error -y -f lavfi -i "color=c=0x0f766e:s=1080x1920:d=10" -f lavfi -i "sine=frequency=440:duration=10" \
+            -c:v libx264 -preset veryfast -pix_fmt yuv420p -r 30 -g 90 -keyint_min 30 -flags +cgop -crf 20 \
+            -c:a aac -ar 48000 -ac 2 -b:a 160k -movflags +faststart -shortest /tmp/t.mp4
+          size=$(stat -c %s /tmp/t.mp4)
+          AT=$(curl -sS https://oauth2.googleapis.com/token \
+            --data-urlencode "client_id=$YT_CLIENT_ID" --data-urlencode "client_secret=$YT_CLIENT_SECRET" \
+            --data-urlencode "refresh_token=$YT_REFRESH_TOKEN" --data-urlencode "grant_type=refresh_token" | jq -r '.access_token // empty')
+          [ -n "$AT" ] || { echo "✗ Google refused the sign-in" | tee -a "$REPORT"; exit 1; }
+          at=$(date -u -d '+2 hours' +%Y-%m-%dT%H:%M:%S.000Z)
+          upload() { # $1 = metadata JSON → prints the video id
+            loc=$(curl -sS -D - -o /dev/null -X POST "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status" \
+              -H "Authorization: Bearer $AT" -H "Content-Type: application/json; charset=UTF-8" \
+              -H "X-Upload-Content-Length: $size" -H "X-Upload-Content-Type: video/mp4" --data "$1" | tr -d '\r' | awk 'tolower($1)=="location:"{print $2}')
+            [ -n "$loc" ] || { echo "✗ no upload session" >&2; return 1; }
+            curl -sS -X PUT "$loc" -H "Content-Type: video/mp4" --data-binary @/tmp/t.mp4 | jq -r '.id // empty'
+          }
+          plain=$(upload '{"snippet":{"title":"api test plain","categoryId":"22"},"status":{"privacyStatus":"private"}}')
+          bulletin=$(upload "{\"snippet\":{\"title\":\"api test bulletin settings\",\"description\":\"test\",\"categoryId\":\"25\",\"defaultLanguage\":\"bn\",\"defaultAudioLanguage\":\"bn\"},\"status\":{\"privacyStatus\":\"private\",\"publishAt\":\"$at\",\"selfDeclaredMadeForKids\":false,\"containsSyntheticMedia\":true}}")
+          # The third goes through the bulletins' own code (src/lib/youtube-upload.ts), to tell its way of sending from curl's.
+          npm ci --no-audit --no-fund --silent
+          cat > /tmp/up.ts <<'TS'
+          import { readFileSync } from "node:fs";
+          import { uploadShort, youtubeFromEnv } from "./src/lib/youtube-upload";
+          const yt = youtubeFromEnv(process.env)!;
+          uploadShort(yt, readFileSync("/tmp/t.mp4"), { title: "api test bulletin code", description: "test", at: Date.now() + 2 * 3600_000 })
+            .then((r) => console.log(r.id), (e) => { console.error(e.message); process.exit(1); });
+          TS
+          cp /tmp/up.ts ./up-test.ts
+          code=$(npx tsx ./up-test.ts) || code=""
+          rm -f ./up-test.ts
+          echo "uploaded: plain=$plain bulletin-settings=$bulletin bulletin-code=$code" | tee -a "$REPORT"
+          bulletin="$bulletin,$code"
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            sleep 30
+            st=$(curl -sS -H "Authorization: Bearer $AT" "https://www.googleapis.com/youtube/v3/videos?part=status,processingDetails&id=$plain,$bulletin" \
+              | jq -r '[.items[]? | "\(.id) \(.status.uploadStatus) \(.processingDetails.processingStatus)"] | join(" | ")')
+            echo "after $((i*30))s: $st"
+            case "$st" in *processing*) ;; *) break ;; esac
+          done
+          echo "final: $st" | tee -a "$REPORT"
+          for v in $plain ${bulletin//,/ }; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE -H "Authorization: Bearer $AT" "https://www.googleapis.com/youtube/v3/videos?id=$v")
+            echo "deleted $v: HTTP $code" | tee -a "$REPORT"
+          done
 
       # One bulletin, start to finish, with the real services (docs/bulletin.md): stories from the live board, a
       # script for each from its article (Claude), the voice (ElevenLabs), the render (Chrome and ffmpeg, both on the
