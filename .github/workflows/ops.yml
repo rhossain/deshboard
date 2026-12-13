@@ -32,7 +32,7 @@ on:
           - fb-token-check    # whose token FB_PAGE_TOKEN is, its scopes and expiry
           - ig-check          # the Instagram account connected to the Page, whether the token may post to it, its allowance
           - yt-check          # the channel YT_REFRESH_TOKEN signs in to, whether it may upload, and how its latest uploads stand (received, processed, public); uploads nothing (arg: video ids, optional)
-          - yt-test-upload    # uploads three private 10-second test videos through the API (plain settings, the bulletins' settings, the bulletins' own upload code), reports whether YouTube processes each, then deletes both
+          - yt-test-upload    # uploads three private 10-second test videos through the API (plain settings, the bulletins' settings, the bulletins' own upload code), reports whether YouTube processes each, then deletes them (arg: a kept bulletin's media.bartaboard.com video link to send instead of the generated one)
           - bulletin-try      # makes one video bulletin from the live board (scripts, voice, render) and sends it to Telegram; posts nothing (arg: stories, 3 to 6)
       arg:
         description: "Argument for the task (access-setup: the Zero Trust team name, e.g. bartaboard; d1-query: the SQL; bulletin-try: how many stories)"
@@ -389,11 +389,19 @@ jobs:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          ARG: ${{ inputs.arg }}
         run: |
           command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
+          if [ -n "$ARG" ]; then
+            # A kept bulletin video instead of the generated one (only from the site's own media host).
+            case "$ARG" in https://media.bartaboard.com/bulletins/*.mp4) ;; *) echo "✗ arg must be a https://media.bartaboard.com/bulletins/…mp4 link" | tee -a "$REPORT"; exit 1 ;; esac
+            curl -sSf -o /tmp/t.mp4 "$ARG"
+            echo "file: $ARG, $(stat -c %s /tmp/t.mp4) bytes, $(ffprobe -v error -show_entries stream=codec_name,profile,width,height,pix_fmt,r_frame_rate,sample_rate,channels:format=duration,format_name -of compact=p=0:nk=0 /tmp/t.mp4 | paste -sd' ' -)" | tee -a "$REPORT"
+          else
           ffmpeg -loglevel error -y -f lavfi -i "color=c=0x0f766e:s=1080x1920:d=10" -f lavfi -i "sine=frequency=440:duration=10" \
             -c:v libx264 -preset veryfast -pix_fmt yuv420p -r 30 -g 90 -keyint_min 30 -flags +cgop -crf 20 \
             -c:a aac -ar 48000 -ac 2 -b:a 160k -movflags +faststart -shortest /tmp/t.mp4
+          fi
           size=$(stat -c %s /tmp/t.mp4)
           AT=$(curl -sS https://oauth2.googleapis.com/token \
             --data-urlencode "client_id=$YT_CLIENT_ID" --data-urlencode "client_secret=$YT_CLIENT_SECRET" \
