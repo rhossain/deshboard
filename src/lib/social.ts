@@ -6,6 +6,7 @@
 export const SOCIAL_LINKS = [
   { id: "facebook", name: "Facebook", nameBn: "ফেসবুক", href: "https://www.facebook.com/bartaboard.bd" },
   { id: "instagram", name: "Instagram", nameBn: "ইনস্টাগ্রাম", href: "https://www.instagram.com/bartaboard.bd" },
+  { id: "youtube", name: "YouTube", nameBn: "ইউটিউব", href: "https://www.youtube.com/@bartaboard" },
 ] as const;
 
 export type SocialLink = (typeof SOCIAL_LINKS)[number];
