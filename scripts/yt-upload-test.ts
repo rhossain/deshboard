@@ -3,7 +3,10 @@
  * minute: the same kept bulletin video sent through uploadShort with its real text and with one thing taken out at a
  * time (the link, the tags, "#Shorts", the near publish time). Each is private, watched for six minutes, then deleted.
  *
- *   npx tsx scripts/yt-upload-test.ts <media.bartaboard.com …/video.mp4>
+ *   npx tsx scripts/yt-upload-test.ts <media.bartaboard.com …/video.mp4> [quiet]
+ *
+ * quiet: two uploads of the real text only; nothing asks YouTube about the first for eight minutes (as nothing does
+ * after a bulletin's upload), while the second is asked about every 30 s as usual. Then both are looked at.
  *
  * Environment: YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN; REPORT (optional, a file the findings are added to).
  */
@@ -18,6 +21,7 @@ const say = (line: string) => {
 
 async function main() {
   const url = process.argv[2] ?? "";
+  const quiet = process.argv[3] === "quiet";
   if (!/^https:\/\/media\.bartaboard\.com\/bulletins\/[\w-]+\/video\.mp4$/.test(url)) throw new Error("give a https://media.bartaboard.com/bulletins/…/video.mp4 link");
   const yt = youtubeFromEnv(process.env);
   if (!yt) throw new Error("YT_CLIENT_ID, YT_CLIENT_SECRET or YT_REFRESH_TOKEN isn't set");
@@ -33,14 +37,19 @@ async function main() {
   const soon = Date.now() + 25 * 60_000;
   const later = Date.now() + 2 * 3600_000;
   const noLink = real.description.split("\n").filter((l) => !l.startsWith("বিস্তারিত:")).join("\n");
-  const variants: [string, Short][] = [
-    ["real text, publish in 25 min (as the bulletins)", { ...real, at: soon }],
-    ["real text, publish in 2 h", { ...real, at: later }],
-    ["no link in the description", { ...real, description: noLink, at: soon }],
-    ["no tags", { title: real.title, description: real.description, at: soon }],
-    ["no #Shorts in the title", { ...real, title: real.title.replace(/\s*#Shorts$/, ""), at: soon }],
-    ["plain English text", { title: "api test", description: "test", at: soon }],
-  ];
+  const variants: [string, Short][] = quiet
+    ? [
+        ["real text, left alone for 8 min", { ...real, at: soon }],
+        ["real text, asked about every 30 s", { ...real, at: soon }],
+      ]
+    : [
+        ["real text, publish in 25 min (as the bulletins)", { ...real, at: soon }],
+        ["real text, publish in 2 h", { ...real, at: later }],
+        ["no link in the description", { ...real, description: noLink, at: soon }],
+        ["no tags", { title: real.title, description: real.description, at: soon }],
+        ["no #Shorts in the title", { ...real, title: real.title.replace(/\s*#Shorts$/, ""), at: soon }],
+        ["plain English text", { title: "api test", description: "test", at: soon }],
+      ];
 
   const ids: [string, string][] = [];
   for (const [name, short] of variants) {
@@ -53,14 +62,17 @@ async function main() {
   }
 
   const token = await youtubeToken(yt);
-  let states = new Map<string, string>();
-  for (let i = 0; i < 12; i++) {
+  const states = new Map<string, string>();
+  // In quiet mode the first upload is left out of the questions until the last one.
+  const asked = quiet ? ids.slice(1) : ids;
+  for (let i = 0; i < (quiet ? 16 : 12); i++) {
     await new Promise((r) => setTimeout(r, 30_000));
-    const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=status,processingDetails&id=${ids.map(([, id]) => id).join(",")}`, { headers: { Authorization: `Bearer ${token}` } });
+    const last = quiet && i === 15;
+    const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=status,processingDetails&id=${(last ? ids : asked).map(([, id]) => id).join(",")}`, { headers: { Authorization: `Bearer ${token}` } });
     const body = (await res.json()) as { items?: { id: string; status?: { uploadStatus?: string }; processingDetails?: { processingStatus?: string } }[] };
-    states = new Map((body.items ?? []).map((v) => [v.id, `${v.status?.uploadStatus}/${v.processingDetails?.processingStatus}`]));
+    for (const v of body.items ?? []) states.set(v.id, `${v.status?.uploadStatus}/${v.processingDetails?.processingStatus}`);
     console.log(`after ${(i + 1) * 30} s: ${[...states.values()].join(" ")}`);
-    if ([...states.values()].every((s) => !s.endsWith("/processing"))) break;
+    if (!quiet && [...states.values()].every((s) => !s.endsWith("/processing"))) break;
   }
   for (const [name, id] of ids) say(`${states.get(id)?.endsWith("/succeeded") ? "✓" : "✗"} ${name}: ${states.get(id) ?? "not found"} (${id})`);
 

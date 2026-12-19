@@ -33,7 +33,7 @@ on:
           - ig-check          # the Instagram account connected to the Page, whether the token may post to it, its allowance
           - yt-check          # the channel YT_REFRESH_TOKEN signs in to, whether it may upload, and how its latest uploads stand (received, processed, public); uploads nothing (arg: video ids, optional)
           - yt-test-upload    # uploads three private 10-second test videos through the API (plain settings, the bulletins' settings, the bulletins' own upload code), reports whether YouTube processes each, then deletes them (arg: a kept bulletin's media.bartaboard.com video link to send instead of the generated one)
-          - yt-text-test      # sends one kept bulletin video six ways through the bulletins' upload code (real text, and without the link, tags, #Shorts…), reports which YouTube processes, deletes them (arg: its media.bartaboard.com …/video.mp4 link)
+          - yt-text-test      # sends one kept bulletin video six ways through the bulletins' upload code (real text, and without the link, tags, #Shorts…), reports which YouTube processes, deletes them (arg: its media.bartaboard.com …/video.mp4 link, then "quiet" to leave one upload unasked-about for 8 minutes)
           - bulletin-try      # makes one video bulletin from the live board (scripts, voice, render) and sends it to Telegram; posts nothing (arg: stories, 3 to 6)
       arg:
         description: "Argument for the task (access-setup: the Zero Trust team name, e.g. bartaboard; d1-query: the SQL; bulletin-try: how many stories)"
@@ -454,7 +454,7 @@ jobs:
           ARG: ${{ inputs.arg }}
         run: |
           npm ci --no-audit --no-fund --silent
-          npx tsx scripts/yt-upload-test.ts "$ARG"
+          npx tsx scripts/yt-upload-test.ts $ARG
 
       # One bulletin, start to finish, with the real services (docs/bulletin.md): stories from the live board, a
       # script for each from its article (Claude), the voice (ElevenLabs), the render (Chrome and ffmpeg, both on the
