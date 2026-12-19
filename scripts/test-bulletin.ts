@@ -457,6 +457,33 @@ test("YouTube: the channel's sign-in, the Short scheduled for its time and label
   assert.equal(shortLink("yt123"), "https://www.youtube.com/shorts/yt123");
   const refused = (async () => new Response(JSON.stringify({ error: "invalid_grant", error_description: "Token has been expired or revoked." }), { status: 400 })) as unknown as typeof fetch;
   await assert.rejects(uploadShort(yt, new Uint8Array(1), { title: "t", description: "d" }, at, refused), /invalid_grant, Token has been expired/);
+  // A connection that breaks off mid-way: YouTube is asked how much arrived and gets the rest, not a stuck half-file.
+  const calls: { method: string; headers: Record<string, string>; size: number }[] = [];
+  let broke = false;
+  const flaky = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    if (url.startsWith("https://oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "acc" }));
+    if (url.includes("uploadType=resumable")) return new Response("", { status: 200, headers: { location: "https://upload.example/s2" } });
+    calls.push({ method: init?.method ?? "GET", headers, size: init?.body instanceof ArrayBuffer ? init.body.byteLength : 0 });
+    if (!broke) {
+      broke = true;
+      throw new TypeError("fetch failed", { cause: { code: "UND_ERR_SOCKET", message: "other side closed" } });
+    }
+    if (headers["Content-Range"] === "bytes */100") return new Response(null, { status: 308, headers: { range: "bytes=0-59" } });
+    return new Response(JSON.stringify({ id: "yt456", status: { uploadStatus: "uploaded" } }));
+  }) as typeof fetch;
+  const noWait = async () => {};
+  assert.deepEqual(await uploadShort(yt, new Uint8Array(100), { title: "t", description: "d" }, at, flaky, noWait), { id: "yt456", scheduled: false });
+  assert.deepEqual(calls.map((c) => [c.headers["Content-Range"] ?? "", c.size]), [["", 100], ["bytes */100", 0], ["bytes 60-99/100", 40]]);
+  // One that never gets through says why, rather than leaving a video behind as if it had gone.
+  const dead = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.startsWith("https://oauth2.googleapis.com/token")) return new Response(JSON.stringify({ access_token: "acc" }));
+    if (url.includes("uploadType=resumable")) return new Response("", { status: 200, headers: { location: "https://upload.example/s3" } });
+    throw new TypeError("fetch failed", { cause: { code: "ECONNRESET", message: "read ECONNRESET" } });
+  }) as typeof fetch;
+  await assert.rejects(uploadShort(yt, new Uint8Array(10), { title: "t", description: "d" }, at, dead, noWait), /didn't finish after 5 resumes.*ECONNRESET/);
   // The text: the time in the title, under YouTube's limit; the headlines and the page in the description.
   const text = bulletinShortText(at, [draftStory(choice())], "https://bartaboard.com/bulletin/2026-12-04-1000/");
   assert.ok(text.title.length <= TITLE_MAX, String(text.title.length));

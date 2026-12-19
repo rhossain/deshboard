@@ -48,8 +48,8 @@ export interface Short {
   at?: number;
 }
 
-/** Uploads the video (resumable upload, in one piece); its id, and whether it is scheduled. */
-export async function uploadShort(yt: YouTubeAccess, video: Uint8Array, short: Short, now = Date.now(), fetchImpl: typeof fetch = fetch): Promise<{ id: string; scheduled: boolean }> {
+/** Uploads the video (resumable upload, picked up again where it broke off); its id, and whether it is scheduled. */
+export async function uploadShort(yt: YouTubeAccess, video: Uint8Array, short: Short, now = Date.now(), fetchImpl: typeof fetch = fetch, pause = sleep): Promise<{ id: string; scheduled: boolean }> {
   const token = await youtubeToken(yt, fetchImpl);
   const scheduled = short.at !== undefined && short.at - now >= SCHEDULE_MIN_MS;
   const meta = {
@@ -76,16 +76,77 @@ export async function uploadShort(yt: YouTubeAccess, video: Uint8Array, short: S
   });
   const session = start.headers.get("location");
   if (!start.ok || !session) throw new Error(`YouTube didn't open an upload (${start.status}): ${(await start.text().catch(() => "")).slice(0, 300)}`);
-  const put = await fetchImpl(session, {
-    method: "PUT",
-    headers: { "Content-Type": "video/mp4", "Content-Length": String(video.byteLength) },
-    body: video.buffer.slice(video.byteOffset, video.byteOffset + video.byteLength) as ArrayBuffer,
-    signal: AbortSignal.timeout(600_000),
-  });
-  const body = (await put.json().catch(() => ({}))) as { id?: string; status?: { uploadStatus?: string; rejectionReason?: string }; error?: { message?: string } };
-  if (!put.ok || !body.id) throw new Error(`YouTube didn't take the video (${put.status}): ${body.error?.message ?? "no reason given"}`);
+  const body = await sendResumable(session, video, fetchImpl, pause);
+  if (!body.id) throw new Error(`YouTube didn't take the video: ${body.error?.message ?? "no reason given"}`);
   if (body.status?.uploadStatus === "rejected") throw new Error(`YouTube rejected the video (${body.status.rejectionReason ?? "no reason given"})`);
   return { id: body.id, scheduled };
+}
+
+interface UploadAnswer {
+  id?: string;
+  status?: { uploadStatus?: string; rejectionReason?: string };
+  error?: { message?: string };
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** How many times a broken-off upload is picked up again where YouTube's copy ends. */
+const RESUMES = 5;
+
+/** A network error's own reason: fetch only says "fetch failed", with the socket's error as its cause. */
+const why = (e: unknown) => {
+  const err = e as Error & { cause?: { code?: string; message?: string } };
+  return [err.message, err.cause?.code, err.cause?.message].filter(Boolean).join(": ");
+};
+
+/**
+ * Sends the video into a resumable session. A connection that breaks off mid-way (fetch's "fetch failed") leaves
+ * YouTube with part of the file, a video that stays at "Processing will begin shortly" for good; so after a break,
+ * or a 5xx, it asks YouTube how much arrived and sends the rest, as Google's resumable protocol allows.
+ */
+async function sendResumable(session: string, video: Uint8Array, fetchImpl: typeof fetch, pause: (ms: number) => Promise<void>): Promise<UploadAnswer> {
+  const size = video.byteLength;
+  let from = 0;
+  let last = "";
+  for (let attempt = 0; attempt <= RESUMES; attempt++) {
+    if (attempt > 0) {
+      await pause(Math.min(2 ** attempt, 30) * 1000);
+      // Where YouTube's copy ends: 308 with "Range: bytes=0-N" (or none yet), or done already.
+      try {
+        const probe = await fetchImpl(session, { method: "PUT", headers: { "Content-Length": "0", "Content-Range": `bytes */${size}` }, redirect: "manual", signal: AbortSignal.timeout(30_000) });
+        if (probe.status === 200 || probe.status === 201) return (await probe.json().catch(() => ({}))) as UploadAnswer;
+        if (probe.status === 404 || probe.status === 410) throw new Error(`YouTube dropped the upload (${probe.status}) after: ${last}`);
+        if (probe.status !== 308) {
+          last = `asking how much arrived got ${probe.status}`;
+          continue;
+        }
+        const range = probe.headers.get("range")?.match(/bytes=0-(\d+)/);
+        from = range ? Number(range[1]) + 1 : 0;
+      } catch (e) {
+        if ((e as Error).message.startsWith("YouTube dropped")) throw e;
+        last = `asking how much arrived: ${why(e)}`;
+        continue;
+      }
+    }
+    const part = video.subarray(from);
+    try {
+      const put = await fetchImpl(session, {
+        method: "PUT",
+        headers: { "Content-Type": "video/mp4", ...(from > 0 ? { "Content-Range": `bytes ${from}-${size - 1}/${size}` } : {}) },
+        body: part.buffer.slice(part.byteOffset, part.byteOffset + part.byteLength) as ArrayBuffer,
+        redirect: "manual",
+        signal: AbortSignal.timeout(600_000),
+      });
+      const answer = (await put.json().catch(() => ({}))) as UploadAnswer;
+      if (put.ok) return answer;
+      if (put.status < 500 && put.status !== 308) throw new Error(`YouTube didn't take the video (${put.status}): ${answer.error?.message ?? "no reason given"}`);
+      last = `sending got ${put.status}`;
+    } catch (e) {
+      if ((e as Error).message.startsWith("YouTube didn't take")) throw e;
+      last = `sending broke off: ${why(e)}`;
+    }
+  }
+  throw new Error(`the upload didn't finish after ${RESUMES} resumes (${last})`);
 }
 
 /** Removes a video (a stopped or taken-down bulletin's); gone already counts as removed. */
