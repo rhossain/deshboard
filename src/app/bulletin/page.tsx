@@ -32,11 +32,13 @@ const SLOTS: ScheduleSlot[] = BULLETIN_TIMES.map((t) => {
 const GLOW: Record<SiteBulletin["look"], string> = {
   morning: "bg-amber-400/25",
   afternoon: "bg-emerald-400/20",
+  evening: "bg-orange-500/25",
   night: "bg-indigo-500/30",
 };
 const DOT: Record<SiteBulletin["look"], string> = {
   morning: "bg-amber-400",
   afternoon: "bg-emerald-400",
+  evening: "bg-orange-400",
   night: "bg-indigo-400",
 };
 

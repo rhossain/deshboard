@@ -11,7 +11,7 @@ export interface ScheduleSlot {
   label: string;
   /** Minutes after Dhaka midnight. */
   minutes: number;
-  look: "morning" | "afternoon" | "night";
+  look: "morning" | "afternoon" | "evening" | "night";
 }
 
 const noChange = () => () => undefined;
@@ -50,6 +50,7 @@ function SlotIcon({ look }: { look: ScheduleSlot["look"] }) {
 const TINT: Record<ScheduleSlot["look"], string> = {
   morning: "text-amber-600 dark:text-amber-300",
   afternoon: "text-emerald-600 dark:text-emerald-300",
+  evening: "text-orange-600 dark:text-orange-300",
   night: "text-indigo-500 dark:text-indigo-300",
 };
 

@@ -28,7 +28,7 @@ const flag = (name, fallback) => {
 };
 const specPath = args.find((a, i) => !a.startsWith("--") && !(args[i - 1] ?? "").startsWith("--"));
 if (!specPath) {
-  console.error("usage: node scripts/render-bulletin.mjs <spec.json> [--out bulletin.mp4] [--jobs 2] [--stills 2.5,12] [--check] [--look night]");
+  console.error("usage: node scripts/render-bulletin.mjs <spec.json> [--out bulletin.mp4] [--jobs 2] [--stills 2.5,12] [--check] [--look evening]");
   process.exit(2);
 }
 const out = path.resolve(flag("out", "bulletin.mp4"));
@@ -131,7 +131,7 @@ const round = (wt) => wt.map(([a, b]) => [Math.round(a * 1000) / 1000, Math.roun
 
 // ---------- the spec ----------
 const spec = JSON.parse(fs.readFileSync(specPath, "utf8"));
-// --look morning|afternoon|night: draws the spec in that look, whatever it says (to check a look).
+// --look morning|afternoon|evening|night: draws the spec in that look, whatever it says (to check a look).
 if (flag("look", null)) spec.look = flag("look", null);
 if (!Array.isArray(spec.stories) || spec.stories.length < 1 || spec.stories.length > 6) {
   throw new Error("a bulletin needs 1 to 6 stories");

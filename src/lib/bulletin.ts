@@ -108,7 +108,7 @@ export interface BulletinStory {
 }
 
 /** The bulletin's look, by the time of day it goes out (template.html): a light morning, the dark board, a navy night. */
-export type BulletinLook = "morning" | "afternoon" | "night";
+export type BulletinLook = "morning" | "afternoon" | "evening" | "night";
 
 /** The look for a bulletin going out at `at`: morning from 04:00 to 12:59 (Dhaka), afternoon to 17:59, night after. */
 export function lookAt(at: number): BulletinLook {
