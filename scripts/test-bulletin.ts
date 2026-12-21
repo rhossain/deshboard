@@ -56,7 +56,7 @@ import type { Story } from "../src/lib/stories";
 import type { Db, SqlValue } from "../src/lib/social-db";
 import { DEFAULT_SETTINGS, queueSettings } from "../src/lib/social-settings";
 import type { NewsItem } from "../src/lib/types";
-import { type RenderedScene, STORY_MAX_SECONDS, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
+import { leadFirstPlan, type RenderedScene, STORY_MAX_SECONDS, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
 import { bulletinSlug, bulletinsFile, siteBulletin } from "../src/lib/bulletin-site";
 import { putObject, r2FromEnv } from "../src/lib/r2";
 import { CHANNEL_LATE_MS, channelLine, channelStep, channelSwitches, destinationLines, youtubeStep } from "../src/lib/bulletin-channels";
@@ -395,6 +395,10 @@ test("the story's cut: whole stories while they fit in 60 seconds, the opener an
   assert.ok(length <= STORY_MAX_SECONDS, String(length));
   // A first story too long for the story keeps the opener and the closer.
   assert.deepEqual(storyCutPlan(scenes([50, 10])), [[0, 8.4], [68.4, 72]]);
+  // The YouTube Short: the first story, the headline list, the rest; no opener. One story: nothing to reorder.
+  assert.deepEqual(leadFirstPlan(long), [[8.4, 22.4], [3.2, 8.4], [22.4, 82]]);
+  assert.equal(leadFirstPlan(scenes([14])), null);
+  assert.equal(leadFirstPlan(long.filter((s) => s.k !== "run")), null);
 });
 
 test("a bulletin's address on the site: the Dhaka date and time", () => {
@@ -487,7 +491,12 @@ test("YouTube: the channel's sign-in, the Short scheduled for its time and label
   // The text: the time in the title, under YouTube's limit; the headlines and the page in the description.
   const text = bulletinShortText(at, [draftStory(choice())], "https://bartaboard.com/bulletin/2026-12-04-1000/");
   assert.ok(text.title.length <= TITLE_MAX, String(text.title.length));
-  assert.match(text.title, /^বার্তাবোর্ড বুলেটিন · সকাল ১০টা · ৪ ডিসেম্বর #Shorts$/);
+  assert.equal(text.title, `${draftStory(choice()).headline} | বার্তাবোর্ড`);
+  const longHeadline = { ...draftStory(choice()), headline: "দীর্ঘ শিরোনাম <পরীক্ষা> ".repeat(12) };
+  const fitted = bulletinShortText(at, [longHeadline]).title;
+  assert.ok(fitted.length <= TITLE_MAX && fitted.endsWith("… | বার্তাবোর্ড") && !/[<>]/.test(fitted), fitted);
+  assert.match(bulletinShortText(at, []).title, /^বার্তাবোর্ড বুলেটিন · সকাল ১০টা · ৪ ডিসেম্বর$/);
+  assert.match(text.description, /^বার্তাবোর্ড বুলেটিন · .*সকাল ১০টা/);
   assert.ok(text.description.includes(draftStory(choice()).headline));
   assert.ok(text.description.includes("https://bartaboard.com/bulletin/2026-12-04-1000/"));
   assert.match(text.description, /AI দিয়ে তৈরি/);

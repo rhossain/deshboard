@@ -278,19 +278,39 @@ export function bulletinCaption(at: number, stories: Pick<BulletinStory, "short"
   return [`বার্তাবোর্ড বুলেটিন · ${clockBn(at)} · ${dayMonthBn(at)}`, "", ...lines, "", "বিস্তারিত: bartaboard.com", "", "#Bartaboard #বাংলাদেশ #খবর"].join("\n");
 }
 
-/** The YouTube Short's title and description: the bulletin's time and date, the headlines and their outlets. */
+/** YouTube's title limit, and what every Short's title ends with. */
+const SHORT_TITLE_MAX = 100;
+const SHORT_TITLE_BRAND = " | বার্তাবোর্ড";
+
+/** A headline as a title: whole, or cut at a word with "…" to fit `max`; never "<" or ">", which YouTube refuses. */
+function fitTitle(text: string, max: number): string {
+  const t = text.replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+/**
+ * The YouTube Short's title and description. The title is the first story's headline (what people search for and
+ * what the Short opens on: bulletin-media.ts leadFirstPlan), then Bartaboard's name; the bulletin's time and date,
+ * the headlines and their outlets are in the description.
+ */
 export function bulletinShortText(at: number, stories: BulletinStory[], page?: string): { title: string; description: string; tags: string[] } {
-  const title = `বার্তাবোর্ড বুলেটিন · ${clockBn(at)} · ${dayMonthBn(at)} #Shorts`;
+  const lead = stories[0]?.headline.trim();
+  const title = lead
+    ? `${fitTitle(lead, SHORT_TITLE_MAX - SHORT_TITLE_BRAND.length)}${SHORT_TITLE_BRAND}`
+    : `বার্তাবোর্ড বুলেটিন · ${clockBn(at)} · ${dayMonthBn(at)}`;
   const lines = stories.map((s, i) => `${bn(i + 1)}. ${s.headline} — ${s.source}${s.more ? ` ও আরও ${bn(s.more)}টি সংবাদমাধ্যম` : ""}`);
   const description = [
-    `${dateLineBn(at)}, ${clockBn(at)}: এক মিনিটে আজকের প্রধান খবর।`,
+    `বার্তাবোর্ড বুলেটিন · ${dateLineBn(at)}, ${clockBn(at)}: এক মিনিটে আজকের প্রধান খবর।`,
     "",
     ...lines,
     "",
     `বিস্তারিত: ${page ?? "https://bartaboard.com"}`,
     "কণ্ঠ ও গ্রাফিক্স AI দিয়ে তৈরি; তথ্য সংবাদমাধ্যমগুলোর প্রতিবেদন থেকে। শিরোনাম ও তথ্যের কৃতিত্ব সংশ্লিষ্ট সংবাদমাধ্যমের।",
     "",
-    "#বাংলাদেশ #খবর #বার্তাবোর্ড",
+    "#বাংলাদেশ #খবর #বার্তাবোর্ড #Shorts",
   ].join("\n");
   return { title, description, tags: ["বাংলাদেশ", "খবর", "বুলেটিন", "Bangladesh news", "Bartaboard"] };
 }

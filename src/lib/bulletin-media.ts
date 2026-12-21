@@ -44,6 +44,23 @@ export function storyCutPlan(scenes: RenderedScene[], max = STORY_MAX_SECONDS): 
   }, []);
 }
 
+/**
+ * The YouTube Short's order: the first story before anything else (a Short is kept or swiped away in its first
+ * seconds, and an opener gives nobody a reason to stay), then the headline list, the other stories and the closer.
+ * The opener is left out. Null when there is nothing to reorder: fewer than two stories, or a scene missing.
+ */
+export function leadFirstPlan(scenes: RenderedScene[]): [number, number][] | null {
+  const run = scenes.find((s) => s.k === "run");
+  const close = scenes.find((s) => s.k === "close");
+  const stories = scenes.filter((s) => s.k === "story");
+  if (!run || !close || stories.length < 2) return null;
+  return [
+    [stories[0].s, stories[0].e],
+    [run.s, run.e],
+    [stories[1].s, close.e],
+  ];
+}
+
 /** How many stories a cut keeps. */
 export const storiesKept = (scenes: RenderedScene[], parts: [number, number][]) =>
   scenes.filter((s) => s.k === "story" && parts.some(([a, b]) => s.s >= a - 0.01 && s.e <= b + 0.01)).length;

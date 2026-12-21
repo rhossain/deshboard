@@ -34,7 +34,7 @@ import { deleteShort, shortLink, uploadShort, youtubeFromEnv } from "../src/lib/
 import { bulletinSlug } from "../src/lib/bulletin-site";
 import { containerState, prepareReel, publishReel } from "../src/lib/instagram-graph";
 import type { GraphAccess } from "../src/lib/facebook-graph";
-import { durationOf, makeStoryCut, makeWebCopy, type RenderedScene, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
+import { durationOf, leadFirstPlan, makeStoryCut, makeWebCopy, type RenderedScene, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
 import { putObject, r2FromEnv } from "../src/lib/r2";
 import { DATA_DIR, type PackedFeed, unpackFeed } from "../src/lib/packed";
 import { pageStories, ROUTINE_WINDOW, titleSubjects, type ToldDay } from "../src/lib/page-posts";
@@ -368,10 +368,25 @@ async function prepareChannels(db: Db, id: string, fb: GraphAccess, caption: str
     try {
       const at = Date.parse(b.scheduledAt);
       const text = bulletinShortText(at, b.stories, `${SITE}/bulletin/${bulletinSlug(at)}/`);
-      const video = readFileSync(path.resolve(env.BULLETIN_DIR?.trim() || ".bulletin", "bulletin.mp4"));
+      // The Short opens on the first story, not the opener (leadFirstPlan); the bulletin as it is when that can't be cut.
+      const dir = path.resolve(env.BULLETIN_DIR?.trim() || ".bulletin");
+      let file = path.join(dir, "bulletin.mp4");
+      let leadFirst = false;
+      try {
+        const plan = leadFirstPlan(JSON.parse(readFileSync(path.join(dir, "bulletin.scenes.json"), "utf8")) as RenderedScene[]);
+        if (plan) {
+          const cut = path.join(dir, "short.mp4");
+          makeStoryCut(file, cut, plan);
+          file = cut;
+          leadFirst = true;
+        }
+      } catch (e) {
+        say(`- YouTube: the first-story-first cut couldn't be made (${(e as Error).message}), so the bulletin goes up as it is`);
+      }
+      const video = readFileSync(file);
       const out = await uploadShort(yt, video, { ...text, at });
       b = await setChannel(db, id, "youtube", { state: out.scheduled ? "waiting" : "posted", id: out.id, link: shortLink(out.id), ...(out.scheduled ? {} : { at: new Date().toISOString() }) });
-      say(`- YouTube: uploaded as a Short, ${out.scheduled ? "scheduled for its time" : "public now"}`);
+      say(`- YouTube: uploaded as a Short${leadFirst ? ", the first story first" : ""}, ${out.scheduled ? "scheduled for its time" : "public now"}`);
     } catch (e) {
       b = await setChannel(db, id, "youtube", { state: "failed", error: (e as Error).message });
       say(`- YouTube: couldn't be uploaded (${(e as Error).message})`);

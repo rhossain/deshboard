@@ -56,7 +56,9 @@ To switch it on: push `static-export`; copy `deploy.yml`, `ops.yml` and `bulleti
 | Website | its page `/bulletin/<date-time>/`, the board's rings and the Videos tab's card, `/bulletin/` | the first build after its time (within 15 minutes) |
 | Facebook story | the story's cut (60 s at most: the opener, the list, whole stories while they fit, the closer), fetched by Facebook from R2 | the timed run at its time (within 15 minutes) |
 | Instagram Reel | a container made with the video, from R2, with the cover; published | the timed run at its time |
-| YouTube Short | uploaded when the video is made, publishAt its time (`containsSyntheticMedia`) | its time |
+| YouTube Short | uploaded when the video is made, the first story first (below), publishAt its time (`containsSyntheticMedia`) | its time |
+
+**The YouTube Short opens on the news** (21 December 2026). In the Short's first two days, four viewers in five swiped away from the opener, and nobody searches for a bulletin's time. So the Short is its own cut (`leadFirstPlan` in `bulletin-media.ts`, made with the story cut's ffmpeg join): the first story, then the headline list, the other stories and the closer; the opener is left out, about 3 seconds shorter. Its title is the first story's headline and "| বার্তাবোর্ড" (`bulletinShortText`; cut at a word with "…" past YouTube's 100 characters); the bulletin's time and date open the description. If the cut can't be made, the bulletin goes up whole and the run says so. Facebook, Instagram and the website keep the bulletin as rendered.
 
 **The files** (`src/lib/r2.ts`, `src/lib/bulletin-media.ts`): after the render, the make step makes the website's copy (720×1280, about 2 Mbit/s) and the story's cut, and keeps them with the video and the cover in R2 (bucket `bartaboard-media`, served at `media.bartaboard.com`), recorded on the bulletin (`channels.media`, migration 0006) with each story's place in the video. Without R2 (no `R2_ACCESS_KEY_ID`) the Reel goes out as before and the run says the rest can't.
 
