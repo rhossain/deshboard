@@ -24,10 +24,10 @@ body[data-look=morning]{--bg:#f4eee2;--ink:#15181c;--text:#2a2e34;--soft:#4a4f57
  --card:linear-gradient(160deg,#ffffff,#f8f2e6);--capbg:#fffdf8f2;--capdim:#b5ae9f;--fact:#f6f0e4;--brand:#0c6b4f;--hi:#0c6b4f;--gold:#b5711a;--on:#15181c;--btn:#fff;
  --grid:linear-gradient(#0000000b 2px,transparent 2px),linear-gradient(90deg,#0000000b 2px,transparent 2px);--glowo:.30;
  --cover:radial-gradient(circle at 82% 10%,#f6c56f 0,transparent 44%),radial-gradient(circle at 0% 100%,#a8dcc3 0,transparent 44%),#f4eee2;--shadow:0 14px 36px #5a4a2a14}
-body[data-look=evening]{--bg:#170e19;--ink:#fff;--text:#f1e6e4;--soft:#d6c3c4;--muted:#a48f97;--dim:#6f5a66;--panel:#24152a;--panel2:#1c1021;--line:#3a2540;--line2:#44294a;
- --card:linear-gradient(165deg,#2c1a32,#1b1020);--capbg:#1c1021ea;--capdim:#7a6472;--fact:#170e19;--brand:#a8432a;--hi:#ff9d6c;--gold:#f3bd6a;--on:#170e19;--btn:#170e19;
- --grid:linear-gradient(#ffffff0b 2px,transparent 2px);--gridsize:120px 84px;--glowo:.40;
- --cover:radial-gradient(circle at 50% 104%,#e8703a 0,#b5482a88 22%,transparent 52%),radial-gradient(circle at 88% 4%,#5c2a70 0,transparent 44%),#170e19}
+body[data-look=evening]{--bg:#0f0b12;--ink:#fbf4ea;--text:#ece2d8;--soft:#cdbfb8;--muted:#9c8d8e;--dim:#65585f;--panel:#1b141ed9;--panel2:#130e17;--line:#e8c9a524;--line2:#e8c9a53d;
+ --card:linear-gradient(165deg,#ffffff14,#ffffff05 55%,#e8c9a50a);--capbg:#150f19eb;--capdim:#73656c;--fact:#0f0b12;--brand:#a9825a;--hi:#e9c7a0;--gold:#e9c7a0;--on:#170f14;--btn:#170f14;
+ --grid:linear-gradient(90deg,#ffffff07 1px,transparent 1px);--gridsize:180px 180px;--glowo:.24;
+ --cover:radial-gradient(ellipse 120% 46% at 50% 108%,#c9714b 0,#8a3f4d66 38%,transparent 72%),radial-gradient(circle at 92% 0%,#3a2348 0,transparent 42%),linear-gradient(180deg,#150e1a,#0f0b12);--shadow:0 30px 80px #00000070,inset 0 1px 0 #ffffff1c}
 body[data-look=night]{--bg:#080d1b;--ink:#fff;--text:#e5e8f1;--soft:#c2c7d8;--muted:#8b93ab;--dim:#566078;--panel:#10172d;--panel2:#0c1225;--line:#202a46;--line2:#27314f;
  --card:linear-gradient(160deg,#141c35,#0d1328);--capbg:#0c1225e8;--capdim:#5d6684;--fact:#080d1b;--brand:#22307a;--hi:#e6bb5e;--gold:#e6bb5e;--on:#0b0d0f;--btn:#0b0d0f;
  --grid:radial-gradient(#ffffff2e 2px,transparent 2.6px);--gridsize:96px 96px;--glowo:.42;
@@ -108,9 +108,18 @@ body[data-look=night] .row .s,body[data-look=night] .row .h{left:140px}
 body[data-look=night] .row .h{width:800px}
 /* the night's story: the headline first, the graphic under it */
 body[data-look=night] .card{top:760px}
-/* the evening's list: a warm edge on each row; its story card squarer */
-body[data-look=evening] .row{border-radius:14px}
-body[data-look=evening] .card{border-radius:18px}
+/* the evening: glass panels with hairlines of champagne, finer bars, quieter chrome */
+body[data-look=evening] .card{border-width:1.5px;border-radius:40px;backdrop-filter:blur(18px)}
+body[data-look=evening] .row{border-width:1.5px;border-radius:30px;background:linear-gradient(100deg,#ffffff10,#ffffff04)}
+body[data-look=evening] .row .bar{width:5px;top:22%;height:56%;left:0;border-radius:0 4px 4px 0}
+body[data-look=evening] .capwrap{border-width:1.5px}
+body[data-look=evening] #slot{border-width:1.5px;font-weight:500;letter-spacing:.5px}
+body[data-look=evening] #prog{height:6px;top:178px}
+body[data-look=evening] #prog i,body[data-look=evening] #prog i b{border-radius:3px}
+body[data-look=evening] #ticker{border-width:1.5px}
+body[data-look=evening] #ticker .lab{background:linear-gradient(100deg,#c9a377,#a47c53);color:#170f14}
+body[data-look=evening] .ai{letter-spacing:3px;color:var(--hi)}
+body[data-look=evening] .rsub,body[data-look=evening] .vlabel,body[data-look=evening] .ptitle{letter-spacing:.5px}
 /* the morning's list and story: softer corners */
 body[data-look=morning] .row{border-radius:26px}
 body[data-look=morning] .card{border-radius:36px}
@@ -136,7 +145,10 @@ body[data-look=morning] .card{border-radius:36px}
 /* the night's cover: the time in gold */
 body[data-look=night] #cover .ctime{color:var(--gold)}
 /* the evening's cover: the time in ember */
-body[data-look=evening] #cover .ctime{color:var(--hi)}
+body[data-look=evening] #cover .ctime{background:linear-gradient(100deg,#f6dcbc,#d9a273);-webkit-background-clip:text;background-clip:text;color:transparent}
+body[data-look=evening] #cover .ckick{letter-spacing:4px;font-weight:500}
+body[data-look=evening] #cover .cbar{height:4px;width:110px}
+body[data-look=evening] #cover .cchip{border-width:1.5px;font-weight:500}
 </style>
 </head>
 <body>
@@ -288,9 +300,16 @@ function buildCover(){
 function openerArt(){
  if(LOOK==='morning')return `<svg class="abs" style="left:0;top:0" width="1080" height="1920"><defs><radialGradient id="sun"><stop offset="0" stop-color="#f7c66a"/><stop offset=".62" stop-color="#f5b85a" stop-opacity=".55"/><stop offset="1" stop-color="#f5b85a" stop-opacity="0"/></radialGradient></defs>
   <circle id="o_sun" cx="540" cy="720" r="330" fill="url(#sun)"/><rect id="o_hz" x="90" y="896" width="900" height="4" rx="2" style="fill:var(--line2)"/></svg>`;
- if(LOOK==='evening')return `<svg class="abs" style="left:0;top:0" width="1080" height="1920"><defs><radialGradient id="dusk"><stop offset="0" stop-color="#ffb066"/><stop offset=".5" stop-color="#f0743c" stop-opacity=".8"/><stop offset="1" stop-color="#c2452c" stop-opacity="0"/></radialGradient><clipPath id="sky"><rect x="0" y="0" width="1080" height="898"/></clipPath></defs>
-  <g clip-path="url(#sky)"><circle id="o_sun" cx="540" cy="640" r="340" fill="url(#dusk)"/></g><rect id="o_hz" x="90" y="896" width="900" height="4" rx="2" style="fill:var(--hi)"/>
-  <rect class="o_ray" x="210" y="930" width="660" height="3" rx="1.5" style="fill:var(--hi)"/><rect class="o_ray" x="320" y="962" width="440" height="3" rx="1.5" style="fill:var(--hi)"/><rect class="o_ray" x="420" y="994" width="240" height="3" rx="1.5" style="fill:var(--hi)"/></svg>`;
+ if(LOOK==='evening')return `<svg class="abs" style="left:0;top:0" width="1080" height="1920"><defs>
+  <radialGradient id="halo"><stop offset="0" stop-color="#f2b98a" stop-opacity=".55"/><stop offset=".45" stop-color="#c9714b" stop-opacity=".22"/><stop offset="1" stop-color="#c9714b" stop-opacity="0"/></radialGradient>
+  <linearGradient id="disc" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbe3c4"/><stop offset="1" stop-color="#e59a6a"/></linearGradient>
+  <linearGradient id="hzl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e9c7a0" stop-opacity="0"/><stop offset=".5" stop-color="#e9c7a0"/><stop offset="1" stop-color="#e9c7a0" stop-opacity="0"/></linearGradient>
+  <clipPath id="sky"><rect x="0" y="0" width="1080" height="897"/></clipPath></defs>
+  <g clip-path="url(#sky)"><circle id="o_halo" cx="540" cy="760" r="520" fill="url(#halo)"/>
+   <circle class="o_arc" cx="540" cy="897" r="250" fill="none" stroke="#e9c7a0" stroke-width="1.5"/><circle class="o_arc" cx="540" cy="897" r="340" fill="none" stroke="#e9c7a0" stroke-width="1.5"/><circle class="o_arc" cx="540" cy="897" r="430" fill="none" stroke="#e9c7a0" stroke-width="1.5"/>
+   <circle id="o_sun" cx="540" cy="700" r="150" fill="url(#disc)"/></g>
+  <rect id="o_hz" x="60" y="896" width="960" height="2" fill="url(#hzl)"/>
+  <rect class="o_ray" x="400" y="926" width="280" height="2" rx="1" fill="#e9c7a0"/><rect class="o_ray" x="450" y="952" width="180" height="2" rx="1" fill="#e9c7a0"/><rect class="o_ray" x="495" y="978" width="90" height="2" rx="1" fill="#e9c7a0"/></svg>`;
  const stars=LOOK==='night'?Array.from({length:46},(_,i)=>{const x=(i*263)%1040+20,y=(i*421)%1860+30,r=1.6+(i%4)*.7;return `<circle class="o_star" cx="${x}" cy="${y}" r="${r}" fill="#fff"/>`}).join(''):'';
  const [c1,c2,dash]=LOOK==='night'?['var(--gold)','#8c9cff','stroke-dasharray:6 14']:['var(--hi)','var(--gold)',''];
  return `<svg class="abs" style="left:0;top:0" width="1080" height="1920">${stars}<circle id="o_r1" cx="540" cy="700" r="300" fill="none" style="stroke:${c1};${dash}" stroke-width="4"/><circle id="o_r2" cx="540" cy="700" r="300" fill="none" style="stroke:${c2}" stroke-width="3"/></svg>`;
@@ -375,7 +394,7 @@ window.render=function(T){
  $('#grid').style.transform=`translate(${-(T*14*gv)%gs}px,${-(T*9*gv)%gs}px)`;
  const g1=$('#g1'),g2=$('#g2');
  const sc=SCENES.find(s=>T<s.e)||SCENES[SCENES.length-1];const t=T-sc.s;
- const GLOW={morning:['#f6c56f','#a8dcc3'],afternoon:['#0c6b4f','#0c6b4f'],evening:['#c2502c','#6a2c6e'],night:['#2c3c9e','#3b2a7a']}[LOOK];
+ const GLOW={morning:['#f6c56f','#a8dcc3'],afternoon:['#0c6b4f','#0c6b4f'],evening:['#b0604a','#4a2a5c'],night:['#2c3c9e','#3b2a7a']}[LOOK];
  const col=sc.k==='story'?STORIES[sc.i].color:GLOW[0];
  g1.style.background=col;g1.style.left=(-500+Math.sin(T*.4)*120)+'px';g1.style.top=(-600+Math.cos(T*.3)*100)+'px';
  g2.style.background=GLOW[1];g2.style.left=(300+Math.cos(T*.35)*140)+'px';g2.style.top=(1100+Math.sin(T*.45)*120)+'px';
@@ -402,9 +421,11 @@ window.render=function(T){
    const sq=eo(p(t,.2+o,1.4));$('#o_sun').setAttribute('cy',960-sq*240);$('#o_sun').setAttribute('opacity',sq);
    const hz=eio(p(t,.1+o,.7));$('#o_hz').setAttribute('transform',`translate(${540*(1-hz)} 0) scale(${hz} 1)`);
   }else if(LOOK==='evening'){
-   const sq=eo(p(t,.2+o,1.6));$('#o_sun').setAttribute('cy',600+sq*250);$('#o_sun').setAttribute('opacity',.35+.65*cl(p(t,.1+o,.5)));
-   const hz=eio(p(t,.1+o,.7));$('#o_hz').setAttribute('transform',`translate(${540*(1-hz)} 0) scale(${hz} 1)`);
-   open.querySelectorAll('.o_ray').forEach((e,i)=>{const k=eio(p(t,.7+o+i*.16,.5));e.setAttribute('transform',`translate(${540*(1-k)} 0) scale(${k} 1)`);e.setAttribute('opacity',k*(.5-i*.13))});
+   const sq=eio(p(t,.15+o,1.9));$('#o_sun').setAttribute('cy',700+sq*150);$('#o_sun').setAttribute('opacity',cl(p(t,.1+o,.4)));
+   $('#o_halo').setAttribute('cy',760+sq*130);$('#o_halo').setAttribute('opacity',cl(p(t,.1+o,.6)));
+   const hz=eio(p(t,.1+o,.8));$('#o_hz').setAttribute('transform',`translate(${540*(1-hz)} 0) scale(${hz} 1)`);
+   open.querySelectorAll('.o_arc').forEach((e,i)=>e.setAttribute('opacity',eo(p(t,.5+o+i*.18,.7))*(.42-i*.12)));
+   open.querySelectorAll('.o_ray').forEach((e,i)=>{const k=eio(p(t,.9+o+i*.14,.5));e.setAttribute('transform',`translate(${540*(1-k)} 0) scale(${k} 1)`);e.setAttribute('opacity',k*(.55-i*.15))});
   }else{
    const r1=eo(p(t,.3+o,1.1)),r2=eo(p(t,.5+o,1.2));
    $('#o_r1').setAttribute('r',170+r1*420);$('#o_r1').setAttribute('opacity',(1-r1)*.9);

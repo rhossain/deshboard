@@ -168,7 +168,7 @@ Each bulletin has the look of its time of day (`lookAt` in `bulletin.ts`, `look`
 
 - **Morning** (04:00–12:59, the 10:00 bulletin): light paper, a sun rising in the opener, scenes changing with a sweep up from below, the light logo.
 - **Afternoon** (13:00–17:59, the 16:00 bulletin): Bartaboard's dark board, rings in the opener, scenes changing across.
-- **Evening** (drawn with `--look evening`; no time of day takes it yet, see below): a dusk of plum and ember, a sun going down behind the horizon in the opener, scenes changing with a sweep down from the top, the cover's time in ember.
+- **Evening** (drawn with `--look evening`; no time of day takes it yet, see below): a dusk of ink-plum with champagne hairlines: glass panels, finer bars, a small sun setting behind a horizon among thin arcs in the opener, scenes changing with a sweep down from the top, the cover's time in a champagne gradient.
 - **Night** (18:00–03:59, the 21:00 bulletin): navy and gold among stars, the headline above the graphic, the headline list as an index, scenes changing through a circle opening; the cover's time in gold.
 
 The section colours are the same in all three (on the morning's paper, their text is deepened to read). Colours are the CSS variables of `body[data-look]` in `template.html`; what the looks draw and move differently is in its script (`LOOK`). The evening look (21 December 2026) is for an 18:00 bulletin when the day goes to four (08:00, 13:00, 18:00, 22:00): `lookAt` gives it its hours when the times change, after Sazzad has seen it. A bulletin made by hand takes the look of its time. `--look night` draws any spec in a look.
