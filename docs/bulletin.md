@@ -60,6 +60,18 @@ To switch it on: push `static-export`; copy `deploy.yml`, `ops.yml` and `bulleti
 
 **The YouTube Short opens on the news** (21 December 2026). In the Short's first two days, four viewers in five swiped away from the opener, and nobody searches for a bulletin's time. So the Short is its own cut (`leadFirstPlan` in `bulletin-media.ts`, made with the story cut's ffmpeg join): the first story, then the headline list, the other stories and the closer; the opener is left out, about 3 seconds shorter. Its title is the first story's headline and "| বার্তাবোর্ড" (`bulletinShortText`; cut at a word with "…" past YouTube's 100 characters); the bulletin's time and date open the description. If the cut can't be made, the bulletin goes up whole and the run says so. Facebook, Instagram and the website keep the bulletin as rendered.
 
+**One story on its own** (21 December 2026). Each bulletin's second story also goes out as a video of its own, an hour and a half after the bulletin (`CLIP_DELAY_MS`): its scene and the closer, cut from the rendered video when the bulletin is made (`clipPlan`, `prepareClip` in `run-bulletins.ts`), so it costs no voice. The first story isn't taken: it already opens the bulletin's YouTube Short and leads its cover. Where it goes:
+
+| Destination | How | Which bulletins |
+| --- | --- | --- |
+| Facebook Reel | uploaded when the bulletin is made, scheduled; a settled frame as its thumbnail | every one |
+| Instagram Reel | container made then (from R2, `clip.mp4`), published by the timed run at its time | every one (unless `BULLETIN_INSTAGRAM` is off) |
+| YouTube Short | uploaded then, publishAt its time; the headline is its title | the evening's and the night's (from 17:00), two a day at most (`BULLETIN_CLIP_YOUTUBE`, 0 to 6) |
+
+YouTube's cap is for its spam policy, which names channels that put out many like videos with the same music and an AI-read script. `BULLETIN_CLIPS=off` stops clips altogether. Its state is in the bulletin's `channels.clip` (no migration: the column is JSON) and shows in the admin and on Telegram as "Story 2 on its own · …". Stopping or taking down the bulletin takes the clip with it at the next run: the Page's Reel and YouTube's Short are removed, Instagram's is stopped if it isn't out yet, and one already out must be deleted in the app. A clip has no stop button of its own yet, and its views aren't counted in "How each time does".
+
+A cut that begins with a story (this one, and the YouTube Short) starts 0.45 s into the scene, after the cover that opens it has lifted, so the first frame isn't a flat colour.
+
 **The files** (`src/lib/r2.ts`, `src/lib/bulletin-media.ts`): after the render, the make step makes the website's copy (720×1280, about 2 Mbit/s) and the story's cut, and keeps them with the video and the cover in R2 (bucket `bartaboard-media`, served at `media.bartaboard.com`), recorded on the bulletin (`channels.media`, migration 0006) with each story's place in the video. Without R2 (no `R2_ACCESS_KEY_ID`) the Reel goes out as before and the run says the rest can't.
 
 **Switches** (repository variables): `BULLETIN_STORY` and `BULLETIN_INSTAGRAM` are on unless set to `off`; `BULLETIN_YOUTUBE` only when `on`. Each destination's state is in the bulletin's `channels` (waiting, posted, failed with why, stopped, off), shown in the admin and the Telegram message. A destination not out 45 minutes after its time is given up.

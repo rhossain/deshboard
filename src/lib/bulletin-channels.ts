@@ -3,7 +3,7 @@
  * scheduled and go out from the timed run at the bulletin's time, and the YouTube Short, scheduled when the video is
  * made. Which are on (repository variables), and what is due when. Pure: no I/O.
  */
-import type { Bulletin, ChannelName, ChannelState } from "./bulletin-store";
+import type { Bulletin, ChannelName, ChannelState, ClipDestination } from "./bulletin-store";
 
 /** Past its time by this much, a destination not yet out is given up on: news an hour late isn't the bulletin's. */
 export const CHANNEL_LATE_MS = 45 * 60_000;
@@ -65,6 +65,16 @@ export function destinationLines(b: Bulletin, site = "https://bartaboard.com"): 
     const [label, ...rest] = line.split(": ");
     out.push({ label, state: rest.join(": "), ...(c.link ? { link: c.link } : {}) });
   }
+  const clip = b.channels.clip;
+  if (clip) {
+    const due = new Date(Date.parse(clip.due) + 6 * 3600_000).toISOString().slice(11, 16);
+    for (const dest of ["facebook", "instagram", "youtube"] as const) {
+      const c = clip[dest];
+      if (!c || c.state === "off") continue;
+      const state = { waiting: `goes out at ${due}`, posted: "out", failed: `failed: ${c.error ?? "no reason given"}`, stopped: "stopped", off: "off" }[c.state];
+      out.push({ label: `Story ${clip.story + 1} on its own · ${CLIP_LABEL[dest]}`, state, ...(c.link ? { link: c.link } : {}) });
+    }
+  }
   return out;
 }
 
@@ -74,4 +84,60 @@ export function channelLine(name: ChannelName, c: ChannelState | undefined): str
   const label = { story: "Facebook story", instagram: "Instagram Reel", youtube: "YouTube Short" }[name];
   const state = { waiting: "goes out at its time", posted: "out", failed: `failed: ${c.error ?? "no reason given"}`, stopped: "stopped", off: "off" }[c.state];
   return `${label}: ${state}`;
+}
+
+// ---------- one story on its own (the clip) ----------
+
+/** The clip goes out this long after its bulletin: the day's videos spread out, and never two at one minute. */
+export const CLIP_DELAY_MS = 90 * 60_000;
+/** YouTube takes this many clips a day at most: its spam policy is against many like videos from one channel. */
+export const CLIP_YOUTUBE_PER_DAY = 2;
+/** From this hour (Dhaka), a bulletin's clip may go to YouTube: the evening's and the night's, when most watch. */
+export const CLIP_YOUTUBE_FROM_HOUR = 17;
+
+const CLIP_LABEL: Record<ClipDestination, string> = { facebook: "Facebook Reel", instagram: "Instagram Reel", youtube: "YouTube Short" };
+
+/**
+ * Whether clips are made (BULLETIN_CLIPS, on unless "off"), and how many a day YouTube takes (BULLETIN_CLIP_YOUTUBE,
+ * a number from 0 to 6; unset, CLIP_YOUTUBE_PER_DAY). YouTube's also needs BULLETIN_YOUTUBE on.
+ */
+export function clipSwitches(env: Record<string, string | undefined>): { on: boolean; youtubeMax: number } {
+  const n = Number((env.BULLETIN_CLIP_YOUTUBE ?? "").trim());
+  const set = (env.BULLETIN_CLIP_YOUTUBE ?? "").trim() !== "" && Number.isInteger(n) && n >= 0 && n <= 6;
+  return { on: (env.BULLETIN_CLIPS ?? "").trim().toLowerCase() !== "off", youtubeMax: set ? n : CLIP_YOUTUBE_PER_DAY };
+}
+
+/**
+ * Which story is the clip: the second. The first already opens the bulletin's own YouTube Short and leads its cover,
+ * and the same story twice an hour and a half apart is what the platforms call repetitive. None with one story.
+ */
+export const clipStoryIndex = (stories: unknown[]): number | null => (stories.length >= 2 ? 1 : null);
+
+/** Whether the clip of a bulletin going out at `at` goes to YouTube too: an evening or night one, under the day's cap. */
+export function clipOnYoutube(at: number, alreadyToday: number, max = CLIP_YOUTUBE_PER_DAY): boolean {
+  const hour = new Date(at + 6 * 3600_000).getUTCHours();
+  return hour >= CLIP_YOUTUBE_FROM_HOUR && alreadyToday < max;
+}
+
+export type ClipStep = "wait" | "due" | "late" | "stop" | "none";
+
+/**
+ * What the timed run does with one destination of a bulletin's clip at `now`. due: its time has come (Instagram's is
+ * published; Facebook's and YouTube's, scheduled when it was made, are looked up and marked out). late: Instagram's
+ * missed its time by 45 minutes. stop: the bulletin was stopped or taken down, so the clip is taken off too (one
+ * already out on Instagram can't be: its API has no delete). wait, or nothing to do.
+ */
+export function clipStep(b: Bulletin, dest: ClipDestination, now: number): ClipStep {
+  const clip = b.channels.clip;
+  const c = clip?.[dest];
+  if (!clip || !c) return "none";
+  if (b.status === "skipped" || b.status === "failed" || b.status === "rejected") {
+    return c.state === "waiting" || (c.state === "posted" && dest !== "instagram" && !!c.id) ? "stop" : "none";
+  }
+  if (c.state !== "waiting") return "none";
+  if (b.status !== "ready" && b.status !== "posted") return "wait";
+  const due = Date.parse(clip.due);
+  if (now < due) return "wait";
+  if (dest === "instagram" && now > due + CHANNEL_LATE_MS) return "late";
+  return "due";
 }

@@ -45,6 +45,13 @@ export function storyCutPlan(scenes: RenderedScene[], max = STORY_MAX_SECONDS): 
 }
 
 /**
+ * A scene opens under a cover that lifts away in half a second (template.html wipeAt). A cut that begins with a story
+ * starts this far into it, so its first frame is the story and not a flat colour; the voice starts later still.
+ */
+const LEAD_IN = 0.45;
+const after = (start: number) => Math.round((start + LEAD_IN) * 1000) / 1000;
+
+/**
  * The YouTube Short's order: the first story before anything else (a Short is kept or swiped away in its first
  * seconds, and an opener gives nobody a reason to stay), then the headline list, the other stories and the closer.
  * The opener is left out. Null when there is nothing to reorder: fewer than two stories, or a scene missing.
@@ -55,10 +62,21 @@ export function leadFirstPlan(scenes: RenderedScene[]): [number, number][] | nul
   const stories = scenes.filter((s) => s.k === "story");
   if (!run || !close || stories.length < 2) return null;
   return [
-    [stories[0].s, stories[0].e],
+    [after(stories[0].s), stories[0].e],
     [run.s, run.e],
     [stories[1].s, close.e],
   ];
+}
+
+/**
+ * One story on its own: its scene, then the closer (Bartaboard's name and when the next bulletin is). Null when the
+ * story or the closer isn't among the scenes.
+ */
+export function clipPlan(scenes: RenderedScene[], story: number): [number, number][] | null {
+  const s = scenes.find((x) => x.k === "story" && x.i === story);
+  const close = scenes.find((x) => x.k === "close");
+  if (!s || !close) return null;
+  return Math.abs(s.e - close.s) < 0.01 ? [[after(s.s), close.e]] : [[after(s.s), s.e], [close.s, close.e]];
 }
 
 /** How many stories a cut keeps. */
@@ -90,6 +108,11 @@ export function makeStoryCut(src: string, dst: string, parts: [number, number][]
   });
   const filter = `${chains.join(";")};${parts.map((_, i) => `[v${i}][a${i}]`).join("")}concat=n=${parts.length}:v=1:a=1[v][a]`;
   ffmpeg(["-i", src, "-filter_complex", filter, "-map", "[v]", "-map", "[a]", ...VIDEO, "-crf", "20", ...AUDIO, "-b:a", "160k", "-movflags", "+faststart", dst]);
+}
+
+/** One frame of the video as a JPEG: a cut's thumbnail, taken once its scene has settled. */
+export function makeStill(src: string, dst: string, at: number): void {
+  ffmpeg(["-ss", at.toFixed(2), "-i", src, "-frames:v", "1", "-q:v", "3", dst]);
 }
 
 /** A file's length in seconds (ffprobe), or null. */

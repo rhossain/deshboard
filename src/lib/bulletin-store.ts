@@ -46,6 +46,25 @@ export interface ChannelState {
   error?: string;
 }
 
+/**
+ * One story of the bulletin as a video of its own (docs/bulletin.md, "One story on its own"): cut when the bulletin is
+ * made, out some time after it, on the Page and Instagram as Reels and, for some, on YouTube as a Short.
+ */
+export interface BulletinClip {
+  /** Which of the bulletin's stories (0-based). */
+  story: number;
+  /** When it goes out (ISO). */
+  due: string;
+  /** Its file (R2), and its length in seconds. */
+  video: string;
+  duration: number;
+  facebook?: ChannelState;
+  instagram?: ChannelState;
+  youtube?: ChannelState;
+}
+export type ClipDestination = "facebook" | "instagram" | "youtube";
+export const CLIP_DESTINATIONS: ClipDestination[] = ["facebook", "instagram", "youtube"];
+
 /** A bulletin beyond the Facebook Reel (fbPostId): its files, and the other destinations (migrations/0006). */
 export interface BulletinChannels {
   /** How it did: views on each destination a day, then three days, after it went out (bulletin-stats.ts). */
@@ -54,6 +73,7 @@ export interface BulletinChannels {
   story?: ChannelState;
   instagram?: ChannelState;
   youtube?: ChannelState;
+  clip?: BulletinClip;
 }
 export type ChannelName = "story" | "instagram" | "youtube";
 export const CHANNELS: ChannelName[] = ["story", "instagram", "youtube"];

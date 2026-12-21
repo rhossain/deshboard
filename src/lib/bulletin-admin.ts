@@ -84,10 +84,14 @@ export function storiesOf(raw: unknown): BulletinStory[] {
  */
 function elsewhere(b: Bulletin): string {
   const out = (["story", "instagram"] as const).filter((n) => b.channels[n]?.state === "posted");
-  const names = out.map((n) => (n === "story" ? "the Page's story" : "the Instagram Reel"));
+  const names: string[] = out.map((n) => (n === "story" ? "the Page's story" : "the Instagram Reel"));
   const yt = b.channels.youtube?.id && (b.channels.youtube.state === "waiting" || b.channels.youtube.state === "posted");
+  const clip = b.channels.clip;
+  const clipOff = !!clip && (["facebook", "instagram", "youtube"] as const).some((d) => clip[d]?.state === "waiting" || (clip[d]?.state === "posted" && d !== "instagram"));
+  if (clip?.instagram?.state === "posted") names.push("the single-story Instagram Reel");
   return [
     b.channels.media ? " It leaves the website at the next build." : "",
+    clipOff ? " Its single-story video is taken off by the next run." : "",
     yt ? " The YouTube Short is removed by the next run." : "",
     names.length ? ` Delete ${names.join(" and ")} in the app: their APIs can't.` : "",
   ].join("");

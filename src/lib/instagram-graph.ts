@@ -87,12 +87,12 @@ export async function publishToInstagram(
  * processes it, which takes a while for a video, so it is made when the bulletin's video is and published at its time
  * (publishReel). Containers expire after a day. Its id.
  */
-export async function prepareReel(access: GraphAccess, reel: { videoUrl: string; caption: string; coverUrl?: string }, opts: { igUserId?: string } = {}): Promise<string> {
+export async function prepareReel(access: GraphAccess, reel: { videoUrl: string; caption: string; coverUrl?: string; thumbOffsetMs?: number }, opts: { igUserId?: string } = {}): Promise<string> {
   const token = await pageToken(access);
   const account = await instagramAccount(access, token, opts.igUserId);
   const { id } = await graph<{ id: string }>(
     `/${account.id}/media`,
-    { media_type: "REELS", video_url: reel.videoUrl, caption: reel.caption, share_to_feed: "true", ...(reel.coverUrl ? { cover_url: reel.coverUrl } : {}) },
+    { media_type: "REELS", video_url: reel.videoUrl, caption: reel.caption, share_to_feed: "true", ...(reel.coverUrl ? { cover_url: reel.coverUrl } : reel.thumbOffsetMs ? { thumb_offset: String(Math.round(reel.thumbOffsetMs)) } : {}) },
     token,
   );
   return id;

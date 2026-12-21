@@ -315,6 +315,25 @@ export function bulletinShortText(at: number, stories: BulletinStory[], page?: s
   return { title, description, tags: ["বাংলাদেশ", "খবর", "বুলেটিন", "Bangladesh news", "Bartaboard"] };
 }
 
+/**
+ * One story on its own (bulletin-channels.ts, the clip): the Reels' text, and the Short's title and description. The
+ * headline leads everywhere; the outlet is credited, and the voice is named as AI's.
+ */
+export function clipText(story: BulletinStory, page?: string): { caption: string; title: string; description: string; tags: string[] } {
+  const credit = `${story.source}${story.more ? ` ও আরও ${bn(story.more)}টি সংবাদমাধ্যম` : ""}`;
+  const headline = story.headline.trim();
+  const caption = [headline, "", `সূত্র: ${credit}`, "বিস্তারিত: bartaboard.com", "", "#Bartaboard #বাংলাদেশ #খবর"].join("\n");
+  const description = [
+    `${headline} — ${credit}`,
+    "",
+    `বিস্তারিত: ${page ?? "https://bartaboard.com"}`,
+    "কণ্ঠ ও গ্রাফিক্স AI দিয়ে তৈরি; তথ্য সংবাদমাধ্যমগুলোর প্রতিবেদন থেকে। শিরোনাম ও তথ্যের কৃতিত্ব সংশ্লিষ্ট সংবাদমাধ্যমের।",
+    "",
+    "#বাংলাদেশ #খবর #বার্তাবোর্ড #Shorts",
+  ].join("\n");
+  return { caption, title: `${fitTitle(headline, SHORT_TITLE_MAX - SHORT_TITLE_BRAND.length)}${SHORT_TITLE_BRAND}`, description, tags: ["বাংলাদেশ", "খবর", "Bangladesh news", "Bartaboard"] };
+}
+
 /** The renderer's spec for a bulletin going out at `at`. `outlets`: how many the board reads, for the opener. */
 export function bulletinSpec(at: number, stories: BulletinStory[], options: { times?: string[]; outlets?: number } = {}): BulletinSpec {
   const label = (c: Category) => CATEGORIES.find((x) => x.id === c)?.bn ?? "";

@@ -13,6 +13,7 @@ import {
   bulletinSlots,
   bulletinCaption,
   bulletinShortText,
+  clipText,
   bulletinSpec,
   lookAt,
   bulletinTimesOf,
@@ -56,10 +57,10 @@ import type { Story } from "../src/lib/stories";
 import type { Db, SqlValue } from "../src/lib/social-db";
 import { DEFAULT_SETTINGS, queueSettings } from "../src/lib/social-settings";
 import type { NewsItem } from "../src/lib/types";
-import { leadFirstPlan, type RenderedScene, STORY_MAX_SECONDS, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
+import { clipPlan, leadFirstPlan, type RenderedScene, STORY_MAX_SECONDS, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
 import { bulletinSlug, bulletinsFile, siteBulletin } from "../src/lib/bulletin-site";
 import { putObject, r2FromEnv } from "../src/lib/r2";
-import { CHANNEL_LATE_MS, channelLine, channelStep, channelSwitches, destinationLines, youtubeStep } from "../src/lib/bulletin-channels";
+import { CHANNEL_LATE_MS, CLIP_DELAY_MS, channelLine, channelStep, channelSwitches, clipOnYoutube, clipStep, clipStoryIndex, clipSwitches, destinationLines, youtubeStep } from "../src/lib/bulletin-channels";
 import { containerState, prepareReel, publishReel } from "../src/lib/instagram-graph";
 import { deleteShort, shortLink, TITLE_MAX, uploadShort, youtubeFromEnv } from "../src/lib/youtube-upload";
 import { instagramNumbers, reelNumbers, slotSummary, statsDue, statsLine, takeSnapshot, totalViews, webPlays, youtubeNumbers } from "../src/lib/bulletin-stats";
@@ -396,9 +397,13 @@ test("the story's cut: whole stories while they fit in 60 seconds, the opener an
   // A first story too long for the story keeps the opener and the closer.
   assert.deepEqual(storyCutPlan(scenes([50, 10])), [[0, 8.4], [68.4, 72]]);
   // The YouTube Short: the first story, the headline list, the rest; no opener. One story: nothing to reorder.
-  assert.deepEqual(leadFirstPlan(long), [[8.4, 22.4], [3.2, 8.4], [22.4, 82]]);
+  assert.deepEqual(leadFirstPlan(long), [[8.85, 22.4], [3.2, 8.4], [22.4, 82]]);
   assert.equal(leadFirstPlan(scenes([14])), null);
   assert.equal(leadFirstPlan(long.filter((s) => s.k !== "run")), null);
+  // One story on its own: its scene and the closer; the last story runs into the closer, so one part.
+  assert.deepEqual(clipPlan(long, 1), [[22.85, 36.4], [78.4, 82]]);
+  assert.deepEqual(clipPlan(long, 4), [[64.85, 82]]);
+  assert.equal(clipPlan(long, 5), null);
 });
 
 test("a bulletin's address on the site: the Dhaka date and time", () => {
@@ -1344,6 +1349,48 @@ async function table() {
     assert.match(text, /• Instagram Reel: failed: EXPIRED/);
     // Nothing for a draft yet.
     assert.deepEqual(destinationLines({ ...b, status: "draft", channels: {} }), []);
+    // One story on its own: a line per destination it has, with when it goes out (Dhaka).
+    const clip = { story: 1, due: new Date(at + CLIP_DELAY_MS).toISOString(), video: "c", duration: 18, facebook: { state: "waiting" as const, id: "f1" }, instagram: { state: "posted" as const, id: "i1" } };
+    const withClip = destinationLines({ ...b, channels: { ...b.channels, clip } });
+    assert.deepEqual(withClip.slice(-2).map((l) => [l.label, l.state]), [["Story 2 on its own · Facebook Reel", "goes out at 11:30"], ["Story 2 on its own · Instagram Reel", "out"]]);
+  });
+
+  await test("one story on its own: which story, where, when, and what a stop does", async () => {
+    const at = Date.parse("2026-11-15T12:00:00.000Z"); // 18:00 Dhaka
+    assert.equal(clipStoryIndex([1, 2, 3]), 1);
+    assert.equal(clipStoryIndex([1]), null);
+    // YouTube: evening and night bulletins, two a day at most.
+    assert.equal(clipOnYoutube(at, 0), true);
+    assert.equal(clipOnYoutube(at, 2), false);
+    assert.equal(clipOnYoutube(Date.parse("2026-11-15T07:00:00.000Z"), 0), false); // 13:00 Dhaka
+    assert.equal(clipOnYoutube(Date.parse("2026-11-15T16:00:00.000Z"), 1), true); // 22:00 Dhaka
+    assert.deepEqual(clipSwitches({}), { on: true, youtubeMax: 2 });
+    assert.deepEqual(clipSwitches({ BULLETIN_CLIPS: "off", BULLETIN_CLIP_YOUTUBE: "0" }), { on: false, youtubeMax: 0 });
+    assert.deepEqual(clipSwitches({ BULLETIN_CLIP_YOUTUBE: "many" }), { on: true, youtubeMax: 2 });
+    const due = at + CLIP_DELAY_MS;
+    const clip = { story: 1, due: new Date(due).toISOString(), video: "c", duration: 18, facebook: { state: "waiting" as const, id: "f1" }, instagram: { state: "waiting" as const, id: "i1" }, youtube: { state: "posted" as const, id: "y1" } };
+    const b = { ...(await createBulletin(db, { stories }, "panel:test", now)), scheduledAt: new Date(at).toISOString(), status: "posted" as const, channels: { clip } };
+    assert.equal(clipStep(b, "facebook", due - 1), "wait");
+    assert.equal(clipStep(b, "facebook", due), "due");
+    assert.equal(clipStep(b, "instagram", due + CHANNEL_LATE_MS + 1), "late");
+    assert.equal(clipStep(b, "facebook", due + CHANNEL_LATE_MS + 1), "due");
+    assert.equal(clipStep(b, "youtube", due), "none");
+    assert.equal(clipStep({ ...b, status: "rendering" as const }, "facebook", due), "wait");
+    assert.equal(clipStep({ ...b, channels: {} }, "facebook", due), "none");
+    // The bulletin stopped or taken down: what waits never goes, what is out comes off where it can.
+    const stopped = { ...b, status: "skipped" as const };
+    assert.equal(clipStep(stopped, "facebook", due - 1), "stop");
+    assert.equal(clipStep(stopped, "youtube", due), "stop");
+    assert.equal(clipStep({ ...stopped, channels: { clip: { ...clip, instagram: { state: "posted" as const, id: "i1" } } } }, "instagram", due), "none");
+    assert.equal(clipStep({ ...stopped, channels: { clip: { ...clip, facebook: { state: "stopped" as const, id: "f1" } } } }, "facebook", due), "none");
+    // Its text: the headline leads, the outlet is credited, the voice is named as AI's.
+    const story = { ...draftStory(choice()), more: 3 };
+    const text = clipText(story, "https://bartaboard.com/bulletin/2026-11-15-1800/");
+    assert.ok(text.caption.startsWith(story.headline));
+    assert.match(text.caption, /সূত্র: .+ ও আরও ৩টি সংবাদমাধ্যম/);
+    assert.equal(text.title, `${story.headline} | বার্তাবোর্ড`);
+    assert.match(text.description, /AI দিয়ে তৈরি/);
+    assert.ok(text.description.includes("/bulletin/2026-11-15-1800/"));
   });
 
   await test("a bulletin's numbers: when they are due, a snapshot of each destination, and each time of day summed up", async () => {

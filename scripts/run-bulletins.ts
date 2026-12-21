@@ -20,21 +20,21 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { BULLETIN_TIMES, bulletinCaption, bulletinShortText, bulletinSpec, type BulletinStory, bulletinsToDraft, clockBn, draftStory, bulletinSlots } from "../src/lib/bulletin";
+import { BULLETIN_TIMES, bulletinCaption, bulletinShortText, bulletinSpec, clipText, type BulletinStory, bulletinsToDraft, clockBn, draftStory, bulletinSlots } from "../src/lib/bulletin";
 import { PER_SECTION, pickBulletin, type ToldStory, type UpdateVerdict, updateCandidates } from "../src/lib/bulletin-pick";
 import { bulletinStep, NEVER_FINISHED, REDRAFTS, stillWorthMaking } from "../src/lib/bulletin-queue";
 import { judgeUpdate, SCRIPT_MODEL, writeScript, writeScripts } from "../src/lib/bulletin-script";
-import { type Bulletin, type BulletinMedia, bulletinForSlot, getBulletin, insertBulletin, listBulletins, setChannel, updateBulletin } from "../src/lib/bulletin-store";
+import { type Bulletin, type BulletinClip, type BulletinMedia, bulletinForSlot, CLIP_DESTINATIONS, getBulletin, insertBulletin, listBulletins, setChannel, updateBulletin } from "../src/lib/bulletin-store";
 import { findVoice, speak, VOICE_MODEL, VOICE_NAME } from "../src/lib/elevenlabs";
 import { graphFromEnv } from "../src/lib/facebook-graph";
-import { publishStory, publishVideo, setThumbnail, videoLink, videoState } from "../src/lib/facebook-reels";
-import { channelStep, channelSwitches, youtubeStep } from "../src/lib/bulletin-channels";
+import { deleteVideo, publishStory, publishVideo, setThumbnail, videoLink, videoState } from "../src/lib/facebook-reels";
+import { CLIP_DELAY_MS, channelStep, channelSwitches, clipOnYoutube, clipStep, clipStoryIndex, clipSwitches, youtubeStep } from "../src/lib/bulletin-channels";
 import { statsDue, statsLine, takeSnapshot } from "../src/lib/bulletin-stats";
 import { deleteShort, shortLink, uploadShort, youtubeFromEnv } from "../src/lib/youtube-upload";
 import { bulletinSlug } from "../src/lib/bulletin-site";
 import { containerState, prepareReel, publishReel } from "../src/lib/instagram-graph";
 import type { GraphAccess } from "../src/lib/facebook-graph";
-import { durationOf, leadFirstPlan, makeStoryCut, makeWebCopy, type RenderedScene, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
+import { clipPlan, durationOf, leadFirstPlan, makeStill, makeStoryCut, makeWebCopy, type RenderedScene, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
 import { putObject, r2FromEnv } from "../src/lib/r2";
 import { DATA_DIR, type PackedFeed, unpackFeed } from "../src/lib/packed";
 import { pageStories, ROUTINE_WINDOW, titleSubjects, type ToldDay } from "../src/lib/page-posts";
@@ -267,6 +267,7 @@ async function plan(db: Db): Promise<void> {
           say(`- ${clockBn(Date.parse(b.scheduledAt))}: YouTube: ${(e as Error).message}`);
         }
       }
+      if (b.channels.clip) touched = (await clipRun(db, b, fb, now)) || touched;
       if (touched) {
         const fresh = await getBulletin(db, b.id);
         if (fresh) await syncBulletinTelegram(db, fresh, tg, review);
@@ -433,6 +434,134 @@ async function postChannel(db: Db, b: Bulletin, name: "story" | "instagram", fb:
   say(`- ${when}: on Instagram`);
 }
 
+/**
+ * One story of the bulletin as a video of its own (docs/bulletin.md, "One story on its own"): cut from the rendered
+ * video (no new voice), kept in R2, and prepared for an hour and a half after the bulletin: the Page's Reel scheduled,
+ * Instagram's container made, and, for an evening or night bulletin under the day's cap, YouTube's Short scheduled.
+ * Never the bulletin's undoing: whatever can't be done is said and left.
+ */
+async function prepareClip(db: Db, id: string, fb: GraphAccess, dir: string, at: number): Promise<Bulletin> {
+  let b = (await getBulletin(db, id))!;
+  const sw = clipSwitches(env);
+  const index = clipStoryIndex(b.stories);
+  const media = b.channels.media;
+  const r2 = r2FromEnv(env);
+  if (!sw.on || index === null) return b;
+  if (!media || !r2) {
+    say("- single story: not made (the bulletin's files weren't kept)");
+    return b;
+  }
+  const video = path.join(dir, "bulletin.mp4");
+  const plan = clipPlan(JSON.parse(readFileSync(path.join(dir, "bulletin.scenes.json"), "utf8")) as RenderedScene[], index);
+  if (!plan) {
+    say("- single story: not made (its scene isn't in the video)");
+    return b;
+  }
+  const file = path.join(dir, "clip.mp4");
+  makeStoryCut(video, file, plan);
+  const bytes = readFileSync(file);
+  const seconds = durationOf(file) ?? 0;
+  const story = b.stories[index];
+  const due = at + CLIP_DELAY_MS;
+  const text = clipText(story, `${SITE}/bulletin/${bulletinSlug(at)}/`);
+  const key = new URL(media.video).pathname.replace(/^\//, "").replace(/video\.mp4$/, "clip.mp4");
+  const clip: BulletinClip = { story: index, due: new Date(due).toISOString(), video: await putObject(r2, key, bytes, "video/mp4"), duration: seconds };
+  const failed = (e: unknown) => ({ state: "failed" as const, error: (e as Error).message });
+
+  // The Page: a Reel scheduled for its time, a settled frame of the story as its thumbnail.
+  try {
+    const out = await publishVideo(fb, bytes, { description: text.caption, title: story.headline.slice(0, 250), at: due, seconds, aiMade: true });
+    clip.facebook = { state: "waiting", id: out.videoId };
+    const still = path.join(dir, "clip.jpg");
+    makeStill(file, still, Math.min(3, seconds / 2));
+    await setThumbnail(fb, out.videoId, readFileSync(still), 2, 10_000).catch(() => null);
+  } catch (e) {
+    clip.facebook = failed(e);
+  }
+  // Instagram: the container now, published by the timed run at its time.
+  if (channelSwitches(env).instagram) {
+    try {
+      clip.instagram = { state: "waiting", id: await prepareReel(fb, { videoUrl: clip.video, caption: text.caption.slice(0, 2200), thumbOffsetMs: Math.min(3000, (seconds * 1000) / 2) }, { igUserId: env.IG_USER_ID?.trim() || undefined }) };
+    } catch (e) {
+      clip.instagram = failed(e);
+    }
+  }
+  // YouTube: evening and night bulletins only, two a day at most (bulletin-channels.ts clipOnYoutube).
+  const yt = youtubeFromEnv(env);
+  if (channelSwitches(env).youtube && yt) {
+    const day = Math.floor((at + 6 * 3600_000) / 86_400_000) * 86_400_000 - 6 * 3600_000;
+    const today = await listBulletins(db, { from: new Date(day).toISOString(), to: new Date(day + 86_400_000).toISOString(), limit: 40 });
+    const already = today.filter((x) => x.id !== id && (x.channels.clip?.youtube?.state === "waiting" || x.channels.clip?.youtube?.state === "posted")).length;
+    if (clipOnYoutube(at, already, sw.youtubeMax)) {
+      try {
+        const out = await uploadShort(yt, bytes, { title: text.title, description: text.description, tags: text.tags, at: due });
+        clip.youtube = { state: out.scheduled ? "waiting" : "posted", id: out.id, link: shortLink(out.id) };
+      } catch (e) {
+        clip.youtube = failed(e);
+      }
+    }
+  }
+  b = await setChannel(db, id, "clip", clip);
+  const where = CLIP_DESTINATIONS.filter((d) => clip[d]).map((d) => `${d}${clip[d]!.state === "failed" ? ` failed (${clip[d]!.error})` : ""}`);
+  say(`- single story: story ${index + 1} ("${story.headline}"), ${seconds} s, for ${clockBn(due)}: ${where.join(", ") || "nowhere"}`);
+  return b;
+}
+
+/**
+ * A bulletin's clip at the timed run (bulletin-channels.ts clipStep): Instagram's published at its time, Facebook's
+ * and YouTube's marked out once their own schedules have run, and all of it taken off when the bulletin was stopped
+ * or taken down. Whether anything changed.
+ */
+async function clipRun(db: Db, b: Bulletin, fb: GraphAccess, now: number): Promise<boolean> {
+  const clip: BulletinClip = { ...b.channels.clip! };
+  const when = clockBn(Date.parse(clip.due));
+  let changed = false;
+  for (const dest of CLIP_DESTINATIONS) {
+    const step = clipStep(b, dest, now);
+    if (step === "none" || step === "wait") continue;
+    const c = clip[dest]!;
+    try {
+      if (step === "late") {
+        clip[dest] = { ...c, state: "failed", error: "its time passed before it could go out" };
+        say(`- ${when}: the single story missed its time on Instagram`);
+      } else if (step === "stop") {
+        if (dest === "facebook" && c.id) await deleteVideo(fb, c.id);
+        if (dest === "youtube" && c.id) {
+          const yt = youtubeFromEnv(env);
+          if (!yt) continue;
+          await deleteShort(yt, c.id);
+        }
+        clip[dest] = { ...c, state: "stopped" };
+        say(`- ${when}: the single story was taken off ${dest} (the bulletin was stopped)`);
+      } else if (dest === "facebook") {
+        const state = await videoState(fb, c.id!);
+        if (state.state === "waiting") continue;
+        clip.facebook = state.state === "out" ? { ...c, state: "posted", at: new Date(now).toISOString(), link: (await videoLink(fb, c.id!).catch(() => null)) ?? undefined } : { ...c, state: "failed", error: state.detail ?? "Facebook couldn't publish it" };
+        say(`- ${when}: the single story ${state.state === "out" ? "is on the Page" : `failed on Facebook (${state.detail})`}`);
+      } else if (dest === "youtube") {
+        clip.youtube = { ...c, state: "posted", at: new Date(now).toISOString() };
+      } else {
+        const igUserId = env.IG_USER_ID?.trim() || undefined;
+        const state = await containerState(fb, c.id!);
+        if (state.state === "processing") continue;
+        if (state.state === "failed") {
+          clip.instagram = { ...c, state: "failed", error: `Instagram couldn't take the video (${state.detail})` };
+          say(`- ${when}: the single story failed on Instagram (${state.detail})`);
+        } else {
+          const out = state.state === "published" ? { id: c.id!, permalink: null } : await publishReel(fb, c.id!, { igUserId });
+          clip.instagram = { state: "posted", id: out.id, ...(out.permalink ? { link: out.permalink } : {}), at: new Date(now).toISOString() };
+          say(`- ${when}: the single story is on Instagram`);
+        }
+      }
+      changed = true;
+    } catch (e) {
+      say(`- ${when}: single story, ${dest}: ${(e as Error).message}; the next run tries again`);
+    }
+  }
+  if (changed) await setChannel(db, b.id, "clip", clip);
+  return changed;
+}
+
 async function make(db: Db, id: string): Promise<number> {
   const settings = queueSettings(await readSettings(db));
   const review = { lockMinutes: settings.bulletinLockMinutes, policy: settings.bulletinPolicy, trial: MODE !== "on" };
@@ -538,6 +667,7 @@ async function make(db: Db, id: string): Promise<number> {
       }
     }
     done = await prepareChannels(db, id, fb, caption).catch((e) => (say(`- other destinations: not prepared (${(e as Error).message})`), done));
+    done = await prepareClip(db, id, fb, dir, at).catch((e) => (say(`- single story: not made (${(e as Error).message})`), done));
     await syncBulletinTelegram(db, done, tg, review);
     return 0;
   } catch (e) {
