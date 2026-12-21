@@ -35,6 +35,39 @@ async function fail(res: Response, what: string): Promise<never> {
   throw new Error(`ElevenLabs ${what} answered ${res.status}${why ? `: ${why}` : ""}`);
 }
 
+/** Below this many credits left, the run warns on Telegram: about three days of four bulletins. */
+export const VOICE_CREDITS_LOW = 5000;
+/** What a character of script has cost with eleven_v4, by the account's own usage page (December 2026). */
+export const CREDITS_PER_CHARACTER = 0.4;
+
+export interface VoiceCredits {
+  left: number;
+  limit: number;
+  /** When the allowance renews (ms), if the account says. */
+  renews: number | null;
+}
+
+/** The account's credits: what is left of the cycle's allowance. The key needs User (read). */
+export async function voiceCredits(apiKey: string, fetchImpl: typeof fetch = fetch): Promise<VoiceCredits> {
+  const res = await fetchImpl(`${API}/v1/user/subscription`, { headers: { "xi-api-key": apiKey }, signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) await fail(res, "subscription");
+  const s = (await res.json()) as { character_count?: number; character_limit?: number; next_character_count_reset_unix?: number };
+  if (typeof s.character_count !== "number" || typeof s.character_limit !== "number") throw new Error("ElevenLabs subscription answered without its counts");
+  return { left: Math.max(0, s.character_limit - s.character_count), limit: s.character_limit, renews: s.next_character_count_reset_unix ? s.next_character_count_reset_unix * 1000 : null };
+}
+
+/**
+ * The warning for Telegram when the credits run low, or null while there are enough: how many are left, about how
+ * many bulletins of this one's size that is, and when the allowance renews.
+ */
+export function lowCreditsWarning(c: VoiceCredits, characters: number, low = VOICE_CREDITS_LOW): string | null {
+  if (c.left >= low) return null;
+  const each = Math.max(1, Math.round(characters * CREDITS_PER_CHARACTER));
+  const more = Math.floor(c.left / each);
+  const renews = c.renews ? ` The allowance renews on ${new Date(c.renews + 6 * 3600_000).toISOString().slice(0, 10)}.` : "";
+  return `⚠️ ElevenLabs credits are low: ${c.left.toLocaleString("en")} left of ${c.limit.toLocaleString("en")}, enough for about ${more} more bulletin${more === 1 ? "" : "s"} like this one.${renews} When they run out, bulletins can't be voiced: upgrade the plan at elevenlabs.io/app/subscription.`;
+}
+
 /** The id of the account's voice whose name starts with `name` (the voice must be among the account's own voices). */
 export async function findVoice(apiKey: string, name = VOICE_NAME, fetchImpl: typeof fetch = fetch): Promise<string | null> {
   const res = await fetchImpl(`${API}/v1/voices`, { headers: { "xi-api-key": apiKey }, signal: AbortSignal.timeout(20_000) });

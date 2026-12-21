@@ -25,7 +25,7 @@ import { PER_SECTION, pickBulletin, type ToldStory, type UpdateVerdict, updateCa
 import { bulletinStep, NEVER_FINISHED, REDRAFTS, stillWorthMaking } from "../src/lib/bulletin-queue";
 import { judgeUpdate, SCRIPT_MODEL, writeScript, writeScripts } from "../src/lib/bulletin-script";
 import { type Bulletin, type BulletinClip, type BulletinMedia, bulletinForSlot, CLIP_DESTINATIONS, getBulletin, insertBulletin, listBulletins, setChannel, updateBulletin } from "../src/lib/bulletin-store";
-import { findVoice, speak, VOICE_MODEL, VOICE_NAME } from "../src/lib/elevenlabs";
+import { findVoice, speak, VOICE_MODEL, VOICE_NAME, lowCreditsWarning, voiceCredits } from "../src/lib/elevenlabs";
 import { graphFromEnv } from "../src/lib/facebook-graph";
 import { deleteVideo, publishStory, publishVideo, setThumbnail, videoLink, videoState } from "../src/lib/facebook-reels";
 import { CLIP_DELAY_MS, channelStep, channelSwitches, clipOnYoutube, clipStep, clipStoryIndex, clipSwitches, youtubeStep } from "../src/lib/bulletin-channels";
@@ -613,6 +613,15 @@ async function make(db: Db, id: string): Promise<number> {
       characters += story.script.length;
     }
     say(`- voice: ${stories.length} clips, about ${characters} characters`);
+    // What is left of the voice's allowance: said every time, and a warning on Telegram once it runs low.
+    try {
+      const credits = await voiceCredits(eleven);
+      say(`- voice credits: ${credits.left} left of ${credits.limit}`);
+      const warning = lowCreditsWarning(credits, characters);
+      if (warning && tg) await sendMessage(tg, warning);
+    } catch (e) {
+      say(`- voice credits: couldn't be read (${(e as Error).message})`);
+    }
 
     const spec = path.join(dir, "spec.json");
     const video = path.join(dir, "bulletin.mp4");

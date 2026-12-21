@@ -48,7 +48,7 @@ import {
   updateBulletin,
   setChannel,
 } from "../src/lib/bulletin-store";
-import { findVoice, speak, wordTimes } from "../src/lib/elevenlabs";
+import { findVoice, lowCreditsWarning, speak, voiceCredits, wordTimes } from "../src/lib/elevenlabs";
 import { publishStory, publishVideo, REEL_MAX_SECONDS, setThumbnail, videoLink, videoState } from "../src/lib/facebook-reels";
 import type { PostChoice } from "../src/lib/page-posts";
 import { ActionError } from "../src/lib/social-actions";
@@ -813,6 +813,15 @@ async function scripts() {
     assert.deepEqual(off.words, []);
     const denied = (async () => new Response(JSON.stringify({ detail: { message: "quota exceeded" } }), { status: 401 })) as typeof fetch;
     await assert.rejects(speak(text, { apiKey: "k", voiceId: "v1", fetchImpl: denied }), /401: quota exceeded/);
+    // The allowance: what is left, and a warning only once it runs low.
+    const sub = (async () => new Response(JSON.stringify({ character_count: 38_000, character_limit: 41_847, next_character_count_reset_unix: 1_800_016_070 }))) as typeof fetch;
+    const credits = await voiceCredits("k", sub);
+    assert.deepEqual(credits, { left: 3847, limit: 41_847, renews: 1_800_016_070_000 });
+    const warning = lowCreditsWarning(credits, 870)!;
+    assert.match(warning, /3,847 left of 41,847, enough for about 11 more bulletins like this one\. The allowance renews on 2027-01-15\./);
+    assert.equal(lowCreditsWarning({ left: 5000, limit: 30_000, renews: null }, 870), null);
+    assert.match(lowCreditsWarning({ left: 300, limit: 30_000, renews: null }, 870)!, /about 0 more bulletins like this one\. When/);
+    await assert.rejects(voiceCredits("k", denied), /subscription answered 401/);
   });
 }
 
