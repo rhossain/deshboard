@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { bulletinLockAt, type BulletinStory, type BulletinVisual, draftStory, MAX_SCRIPT_CHARS, MAX_STORIES } from "@/lib/bulletin";
+import { BULLETIN_TIMES, bulletinLockAt, type BulletinStory, type BulletinVisual, draftStory, MAX_SCRIPT_CHARS, MAX_STORIES } from "@/lib/bulletin";
 import { pickBulletin } from "@/lib/bulletin-pick";
 import { destinationLines } from "@/lib/bulletin-channels";
 import { type SlotSummary, statsLine } from "@/lib/bulletin-stats";
@@ -550,7 +550,7 @@ function NewBulletin({ settings, onMade, onCancel, onError }: { settings: QueueS
 }
 
 function BulletinSettings({ settings, onSaved, onError }: { settings: QueueSettings; onSaved: (s: QueueSettings) => void; onError: (m: string) => void }) {
-  const [times, setTimes] = useState((settings.bulletinTimes ?? ["10:00", "16:00", "21:00"]).join(", "));
+  const [times, setTimes] = useState((settings.bulletinTimes ?? BULLETIN_TIMES).join(", "));
   const [lead, setLead] = useState(String(settings.bulletinLeadMinutes));
   const [lock, setLock] = useState(String(settings.bulletinLockMinutes));
   const [count, setCount] = useState(String(settings.bulletinStories));
@@ -658,7 +658,7 @@ export function BulletinsView({ onError, onNotice }: Props) {
         )}
       </div>
 
-      <TimesPerformance summary={data.summary ?? []} times={data.settings.bulletinTimes ?? ["10:00", "16:00", "21:00"]} />
+      <TimesPerformance summary={data.summary ?? []} times={data.settings.bulletinTimes ?? BULLETIN_TIMES} />
 
       {making && (
         <NewBulletin

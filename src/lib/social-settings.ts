@@ -27,7 +27,7 @@ export interface QueueSettings {
    * (instagram-post.ts IG_DEFAULT_TIMES). Instagram uses the other settings (pause, policy, lead, lock) as they are.
    */
   instagramTimes: string[] | null;
-  /** Video bulletins' times of day ("HH:MM", Dhaka); null: bulletin.ts BULLETIN_TIMES (10:00, 16:00, 21:00). */
+  /** Video bulletins' times of day ("HH:MM", Dhaka); null: bulletin.ts BULLETIN_TIMES (08:00, 13:00, 18:00, 22:00). */
   bulletinTimes: string[] | null;
   /** How long before its time a bulletin's draft is made. Bulletins keep their own lead and lock: they need rendering. */
   bulletinLeadMinutes: number;

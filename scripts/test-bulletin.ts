@@ -100,28 +100,35 @@ test("the date line", () => {
 
 test("the table's bulletins around now", () => {
   const now = dhaka("2026-11-15T12:00");
+  // Four a day since 22 December 2026: 08:00, 13:00, 18:00, 22:00.
+  assert.deepEqual(BULLETIN_TIMES, ["08:00", "13:00", "18:00", "22:00"]);
   const slots = bulletinSlots(now);
-  assert.equal(slots.length, 9);
-  assert.ok(slots.includes(dhaka("2026-11-15T16:00")));
-  assert.ok(slots.includes(dhaka("2026-11-14T21:00")));
-  assert.ok(slots.includes(dhaka("2026-11-16T10:00")));
+  assert.equal(slots.length, 12);
+  assert.ok(slots.includes(dhaka("2026-11-15T18:00")));
+  assert.ok(slots.includes(dhaka("2026-11-14T22:00")));
+  assert.ok(slots.includes(dhaka("2026-11-16T08:00")));
+  assert.equal(bulletinSlots(now, ["10:00", "16:00", "21:00"]).length, 9);
   assert.deepEqual([...slots].sort((a, b) => a - b), slots);
 });
 
 test("a draft is due an hour ahead, and the run just before the hour makes it", () => {
   const at = dhaka("2026-11-15T16:00");
-  assert.deepEqual(bulletinsToDraft(dhaka("2026-11-15T14:50"), BULLETIN_TIMES, 60), []);
-  assert.deepEqual(bulletinsToDraft(dhaka("2026-11-15T14:56"), BULLETIN_TIMES, 60), [at]);
-  assert.deepEqual(bulletinsToDraft(dhaka("2026-11-15T15:30"), BULLETIN_TIMES, 60), [at]);
-  assert.deepEqual(bulletinsToDraft(dhaka("2026-11-15T16:00"), BULLETIN_TIMES, 60), []);
+  const three = ["10:00", "16:00", "21:00"];
+  assert.deepEqual(bulletinsToDraft(dhaka("2026-11-15T14:50"), three, 60), []);
+  assert.deepEqual(bulletinsToDraft(dhaka("2026-11-15T14:56"), three, 60), [at]);
+  assert.deepEqual(bulletinsToDraft(dhaka("2026-11-15T15:30"), three, 60), [at]);
+  assert.deepEqual(bulletinsToDraft(dhaka("2026-11-15T16:00"), three, 60), []);
+  assert.deepEqual(bulletinsToDraft(dhaka("2026-11-15T17:00"), BULLETIN_TIMES, 60), [dhaka("2026-11-15T18:00")]);
   assert.equal(bulletinLockAt(at, 30), dhaka("2026-11-15T15:30"));
 });
 
 test("the next bulletin's line", () => {
-  assert.equal(nextLineBn(dhaka("2026-11-15T16:00")), "পরের বুলেটিন রাত ৯টায়");
-  assert.equal(nextLineBn(dhaka("2026-11-15T21:00")), "পরের বুলেটিন কাল সকাল ১০টায়");
+  assert.equal(nextLineBn(dhaka("2026-11-15T16:00"), ["10:00", "16:00", "21:00"]), "পরের বুলেটিন রাত ৯টায়");
+  assert.equal(nextLineBn(dhaka("2026-11-15T21:00"), ["10:00", "16:00", "21:00"]), "পরের বুলেটিন কাল সকাল ১০টায়");
+  assert.equal(nextLineBn(dhaka("2026-11-15T22:00")), "পরের বুলেটিন কাল সকাল ৮টায়");
+  assert.equal(nextLineBn(dhaka("2026-11-15T13:00")), `পরের বুলেটিন ${clockBn(dhaka("2026-11-15T18:00"))}য়`);
   // A bulletin made by hand between two of the table's.
-  assert.equal(nextLineBn(dhaka("2026-11-15T12:20")), "পরের বুলেটিন বিকেল ৪টায়");
+  assert.equal(nextLineBn(dhaka("2026-11-15T12:20")), "পরের বুলেটিন দুপুর ১টায়");
   assert.equal(nextLineBn(dhaka("2026-11-15T16:00"), ["10:00", "18:30"]), "পরের বুলেটিন সন্ধ্যা ৬:৩০-এ");
 });
 
@@ -207,11 +214,12 @@ test("the renderer's spec", () => {
   assert.equal(spec.dateLine, "রবিবার, ১৫ নভেম্বর ২০২৬");
   // The look, by the time of day: the table's three bulletins get three.
   const dhakaAt = (h: number, m = 0) => Date.parse(`2026-11-15T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00+06:00`);
+  assert.deepEqual(BULLETIN_TIMES.map((x) => lookAt(dhakaAt(Number(x.slice(0, 2))))), ["morning", "afternoon", "evening", "night"]);
   assert.deepEqual(["10:00", "16:00", "21:00"].map((x) => lookAt(dhakaAt(Number(x.slice(0, 2))))), ["morning", "afternoon", "night"]);
-  assert.deepEqual([[4, 0], [12, 59], [13, 0], [17, 59], [18, 0], [3, 59]].map(([h, m]) => lookAt(dhakaAt(h, m))), ["morning", "morning", "afternoon", "afternoon", "night", "night"]);
+  assert.deepEqual([[4, 0], [11, 59], [12, 0], [16, 59], [17, 0], [20, 59], [21, 0], [3, 59]].map(([h, m]) => lookAt(dhakaAt(h, m))), ["morning", "morning", "afternoon", "afternoon", "evening", "evening", "night", "night"]);
   assert.equal(spec.look, lookAt(at));
   assert.equal(spec.tagline, "৫৯টি সংবাদমাধ্যম · এক বোর্ডে");
-  assert.equal(spec.nextLine, "পরের বুলেটিন রাত ৯টায়");
+  assert.equal(spec.nextLine, "পরের বুলেটিন সন্ধ্যা ৬টায়");
   assert.equal(spec.stories[0].section, "অর্থনীতি");
   assert.equal(spec.stories[0].color, SECTION_COLORS.business);
   assert.equal("audio" in spec.stories[0], false);

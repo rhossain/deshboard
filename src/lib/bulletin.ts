@@ -107,13 +107,13 @@ export interface BulletinStory {
   update?: { since: string; told: string; what?: string };
 }
 
-/** The bulletin's look, by the time of day it goes out (template.html): a light morning, the dark board, a navy night. */
+/** The bulletin's look, by the time of day it goes out (template.html): a light morning, the dark board, a dusk, a navy night. */
 export type BulletinLook = "morning" | "afternoon" | "evening" | "night";
 
-/** The look for a bulletin going out at `at`: morning from 04:00 to 12:59 (Dhaka), afternoon to 17:59, night after. */
+/** The look for a bulletin going out at `at`: morning from 04:00 to 11:59 (Dhaka), afternoon to 16:59, evening to 20:59, night after. */
 export function lookAt(at: number): BulletinLook {
   const hour = new Date(at + 6 * 3600_000).getUTCHours();
-  return hour >= 4 && hour < 13 ? "morning" : hour >= 13 && hour < 18 ? "afternoon" : "night";
+  return hour >= 4 && hour < 12 ? "morning" : hour >= 12 && hour < 17 ? "afternoon" : hour >= 17 && hour < 21 ? "evening" : "night";
 }
 
 /** What scripts/render-bulletin.mjs reads. */
