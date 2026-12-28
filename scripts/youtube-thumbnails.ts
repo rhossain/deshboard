@@ -1,20 +1,21 @@
 /**
- * Sets the thumbnail of the YouTube Shorts already on the channel that have none of their own (docs/bulletin.md,
- * "Thumbnails"): the bulletin's cover for a bulletin's Short, a settled frame for a story on its own (its kept still,
- * or one taken now from its kept video). For Shorts uploaded before thumbnails were set, or while YouTube refused
- * them (the channel's phone number wasn't verified until 28 December 2026). Run by hand: ops.yml, task yt-thumbnails.
+ * Sets the thumbnail of the YouTube Shorts already on the channel that don't have the current design (docs/bulletin.md,
+ * "Thumbnails on YouTube"; bulletin-thumbnail.ts): the first headline under the bulletin's time for a bulletin's
+ * Short, the story's headline under its section for a story on its own. For Shorts uploaded before thumbnails were
+ * set, while YouTube refused them (the channel's phone number wasn't verified until 28 December 2026), or with an
+ * earlier design. Needs Chrome. Run by hand: ops.yml, task yt-thumbnails.
  *
  *   npx tsx scripts/youtube-thumbnails.ts [days=30] [--dry]
  *
- * Safe to run again: a Short whose thumbnail was set is marked (thumb "set") and passed over. Stops at YouTube's
+ * Safe to run again: a Short whose thumbnail was set is marked (thumb "set", thumbV the design) and passed over. Stops at YouTube's
  * limit on thumbnails (429) or a refusal (403), saying how far it got.
  */
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { makeStill } from "../src/lib/bulletin-media";
+import { renderThumbnail } from "../src/lib/bulletin-media";
 import { type Bulletin, type ChannelState, getBulletin, listBulletins, setChannel } from "../src/lib/bulletin-store";
+import { THUMB_VERSION, thumbnailCard } from "../src/lib/bulletin-thumbnail";
 import { apiAccessFromEnv, fromApi } from "../src/lib/social-db";
 import { setShortThumbnail, shortProcessed, youtubeFromEnv } from "../src/lib/youtube-upload";
 
@@ -24,31 +25,23 @@ const days = Number(process.argv.slice(2).find((a) => /^\d+$/.test(a))) || 30;
 const say = (line: string) => console.log(line);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** A Short that can take a thumbnail: on YouTube (waiting for its time, or out) and without one of its own. */
-const wants = (c?: ChannelState): c is ChannelState & { id: string } => !!c?.id && (c.state === "posted" || c.state === "waiting") && c.thumb !== "set";
+/** A Short that can take a thumbnail: on YouTube (waiting for its time, or out) and without the current design. */
+const wants = (c?: ChannelState): c is ChannelState & { id: string } => !!c?.id && (c.state === "posted" || c.state === "waiting") && (c.thumb !== "set" || (c.thumbV ?? 1) < THUMB_VERSION);
 
-async function bytes(url: string): Promise<Uint8Array> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
-  if (!res.ok) throw new Error(`${url} answered ${res.status}`);
-  return new Uint8Array(await res.arrayBuffer());
-}
-
-/** A story's still: the kept one, else a frame of its kept video, taken as the bulletins' run takes it. */
-async function clipStill(clip: NonNullable<Bulletin["channels"]["clip"]>, dir: string): Promise<Uint8Array> {
-  if (clip.cover) return bytes(clip.cover);
-  const video = path.join(dir, "clip.mp4");
-  const still = path.join(dir, `clip-${Date.now()}.jpg`);
-  writeFileSync(video, await bytes(clip.video));
-  makeStill(video, still, Math.min(3, clip.duration / 2));
-  return readFileSync(still);
+/** The designed thumbnail of the bulletin's own Short (`story` null) or of one story's. */
+function designed(b: Bulletin, story: number | null, dir: string): Uint8Array {
+  const card = thumbnailCard(Date.parse(b.scheduledAt), b.stories, story);
+  if (!card) throw new Error("its story isn't in the bulletin");
+  const file = path.join(dir, `thumb-${Date.now()}.jpg`);
+  if (!renderThumbnail(card, file)) throw new Error("the thumbnail couldn't be rendered");
+  return readFileSync(file);
 }
 
 async function main(): Promise<void> {
   const yt = youtubeFromEnv(env);
   const access = apiAccessFromEnv(env, readFileSync("wrangler.toml", "utf8"));
   if (!yt || !access) throw new Error("YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN and the database's token are needed");
-  if (spawnSync("ffmpeg", ["-version"]).status !== 0) throw new Error("ffmpeg is needed");
-  const db = fromApi(access);
+    const db = fromApi(access);
   const dir = mkdtempSync(path.join(tmpdir(), "yt-thumbs-"));
   const from = new Date(Date.now() - days * 86_400_000).toISOString();
   const all = await listBulletins(db, { from, limit: 500 });
@@ -59,16 +52,15 @@ async function main(): Promise<void> {
   for (const b of all) {
     const jobs: { what: string; id: string; image: () => Promise<Uint8Array>; mark: () => Promise<unknown> }[] = [];
     const own = b.channels.youtube;
-    const cover = b.channels.media?.cover;
-    if (wants(own) && cover)
+    if (wants(own))
       jobs.push({
         what: "bulletin",
         id: own.id,
-        image: () => bytes(cover),
+        image: async () => designed(b, null, dir),
         mark: async () => {
           // Read again first: the timed run may have moved the Short on (waiting to posted) meanwhile.
           const now = (await getBulletin(db, b.id))?.channels.youtube ?? own;
-          return setChannel(db, b.id, "youtube", { ...now, thumb: "set" }, "ops");
+          return setChannel(db, b.id, "youtube", { ...now, thumb: "set", thumbV: THUMB_VERSION }, "ops");
         },
       });
     const clip = b.channels.clip;
@@ -77,10 +69,10 @@ async function main(): Promise<void> {
       jobs.push({
         what: `story ${clip.story + 1}`,
         id: short.id,
-        image: () => clipStill(clip, dir),
+        image: async () => designed(b, clip.story, dir),
         mark: async () => {
           const now = (await getBulletin(db, b.id))?.channels.clip ?? clip;
-          return setChannel(db, b.id, "clip", { ...now, youtube: { ...(now.youtube ?? short), thumb: "set" } }, "ops");
+          return setChannel(db, b.id, "clip", { ...now, youtube: { ...(now.youtube ?? short), thumb: "set", thumbV: THUMB_VERSION } }, "ops");
         },
       });
 

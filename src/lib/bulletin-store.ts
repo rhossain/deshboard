@@ -46,6 +46,8 @@ export interface ChannelState {
   error?: string;
   /** The YouTube Short's own thumbnail: set, or still to set (YouTube was processing the video; the timed run tries again). */
   thumb?: "set" | "pending";
+  /** Which design the thumbnail that was set is (bulletin-thumbnail.ts THUMB_VERSION); none, the first. */
+  thumbV?: number;
 }
 
 /**

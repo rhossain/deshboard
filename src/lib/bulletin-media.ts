@@ -115,6 +115,15 @@ export function makeStill(src: string, dst: string, at: number): void {
   ffmpeg(["-ss", at.toFixed(2), "-i", src, "-frames:v", "1", "-q:v", "3", dst]);
 }
 
+/**
+ * A Short's designed thumbnail (bulletin-thumbnail.ts) as a JPEG at `dst`, by scripts/render-thumbnail.mjs (Chrome).
+ * False when it couldn't be made: the caller then uses a frame of the video.
+ */
+export function renderThumbnail(card: { look: string; chip: string; headline: string }, dst: string): boolean {
+  const r = spawnSync("node", ["scripts/render-thumbnail.mjs", "--look", card.look, "--chip", card.chip, "--headline", card.headline, "--out", dst], { encoding: "utf8", timeout: 90_000 });
+  return r.status === 0;
+}
+
 /** A file's length in seconds (ffprobe), or null. */
 export function durationOf(file: string): number | null {
   const r = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file], { encoding: "utf8" });

@@ -2,6 +2,7 @@
  * Video bulletins' rules (src/lib/bulletin.ts) and their table (migrations/0005_bulletin.sql): npm run test:bulletin.
  * The table is checked on Node's built-in SQLite (Node 22.5 or later); that part is skipped, with a note, before that.
  */
+import { thumbnailCard } from "../src/lib/bulletin-thumbnail";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
@@ -528,6 +529,19 @@ test("YouTube: the channel's sign-in, the Short scheduled for its time and label
   const longHeadline = { ...draftStory(choice()), headline: "দীর্ঘ শিরোনাম <পরীক্ষা> ".repeat(12) };
   const fitted = bulletinShortText(at, [longHeadline]).title;
   assert.ok(fitted.length <= TITLE_MAX && fitted.endsWith("… | বার্তাবোর্ড") && !/[<>]/.test(fitted), fitted);
+  // A Short's thumbnail: the bulletin's own says its time and first headline, a story's its section and headline.
+  {
+    const two = [draftStory(choice()), { ...draftStory(choice()), headline: "দ্বিতীয় খবর" }];
+    const own = thumbnailCard(at, two, null)!;
+    assert.equal(own.chip, `বুলেটিন · ${bulletinSpec(at, two).slotLabel}`);
+    assert.equal(own.headline, two[0].headline);
+    assert.equal(own.look, bulletinSpec(at, two).look);
+    const second = thumbnailCard(at, two, 1)!;
+    assert.equal(second.headline, "দ্বিতীয় খবর");
+    assert.equal(second.chip, bulletinSpec(at, two).stories[1].section);
+    assert.equal(thumbnailCard(at, two, 5), null);
+    assert.equal(thumbnailCard(at, [], null), null);
+  }
   // The closer's spoken line reaches the renderer only when there is a clip of it.
   assert.equal(bulletinSpec(at, [draftStory(choice())], { closeAudio: "close.mp3" }).closeAudio, "close.mp3");
   assert.equal("closeAudio" in bulletinSpec(at, [draftStory(choice())]), false);

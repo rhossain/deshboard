@@ -19,7 +19,8 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { BULLETIN_TIMES, CLOSE_LINE, bulletinCaption, bulletinShortText, bulletinSpec, clipText, type BulletinStory, bulletinsToDraft, clockBn, draftStory, bulletinSlots } from "../src/lib/bulletin";
 import { PER_SECTION, pickBulletin, type ToldStory, type UpdateVerdict, updateCandidates } from "../src/lib/bulletin-pick";
@@ -35,7 +36,7 @@ import { deleteShort, setShortThumbnail, shortLink, shortProcessed, thumbnailWhe
 import { bulletinSlug } from "../src/lib/bulletin-site";
 import { containerState, prepareReel, publishReel } from "../src/lib/instagram-graph";
 import type { GraphAccess } from "../src/lib/facebook-graph";
-import { clipPlan, durationOf, leadFirstPlan, makeStill, makeStoryCut, makeWebCopy, type RenderedScene, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
+import { clipPlan, durationOf, leadFirstPlan, makeStill, renderThumbnail, makeStoryCut, makeWebCopy, type RenderedScene, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
 import { putObject, r2FromEnv } from "../src/lib/r2";
 import { DATA_DIR, type PackedFeed, unpackFeed } from "../src/lib/packed";
 import { pageStories, ROUTINE_WINDOW, titleSubjects, type ToldDay } from "../src/lib/page-posts";
@@ -44,6 +45,7 @@ import { apiAccessFromEnv, type Db, fromApi } from "../src/lib/social-db";
 import { queueSettings } from "../src/lib/social-settings";
 import { readSettings, recordRun } from "../src/lib/social-store";
 import { sendMessage, sendVideo, telegramFromEnv } from "../src/lib/telegram";
+import { THUMB_VERSION, thumbnailCard } from "../src/lib/bulletin-thumbnail";
 import { syncBulletinTelegram } from "../src/lib/telegram-bulletin";
 
 const env = process.env;
@@ -275,13 +277,13 @@ async function plan(db: Db): Promise<void> {
       if (ytAccess && fresh0) {
         const own = fresh0.channels.youtube;
         if (own?.thumb === "pending" && own.id && fresh0.channels.media?.cover) {
-          const thumb = await retryThumb(ytAccess, own.id, fresh0.channels.media.cover);
-          if (thumb !== "pending") await setChannel(db, b.id, "youtube", { ...own, thumb });
+          const thumb = await retryThumb(ytAccess, own.id, fresh0, null, fresh0.channels.media.cover);
+          if (thumb !== "pending") await setChannel(db, b.id, "youtube", { ...own, ...thumb });
         }
         const clip = fresh0.channels.clip;
         if (clip?.youtube?.thumb === "pending" && clip.youtube.id && clip.cover) {
-          const thumb = await retryThumb(ytAccess, clip.youtube.id, clip.cover);
-          if (thumb !== "pending") await setChannel(db, b.id, "clip", { ...clip, youtube: { ...clip.youtube, thumb } });
+          const thumb = await retryThumb(ytAccess, clip.youtube.id, fresh0, clip.story, clip.cover);
+          if (thumb !== "pending") await setChannel(db, b.id, "clip", { ...clip, youtube: { ...clip.youtube, ...thumb } });
         }
       }
       if (touched) {
@@ -358,26 +360,47 @@ async function storeMedia(id: string, dir: string, video: string, storyCount: nu
  * A Short's own thumbnail, from a file: "set", "pending" when YouTube is still processing after two minutes (the
  * timed run tries again, from the copy in R2), or null when it can't be set (said, and the Short keeps YouTube's frame).
  */
-async function shortThumb(yt: YouTubeAccess, id: string, file: string): Promise<"set" | "pending" | null> {
+/**
+ * A Short's thumbnail as designed (bulletin-thumbnail.ts): the bulletin's own (`story` null) or one story's. Null
+ * when it can't be made (no Chrome here), and the caller uses the cover or a frame instead.
+ */
+function designedThumb(b: Bulletin, story: number | null): Uint8Array | null {
+  const card = thumbnailCard(Date.parse(b.scheduledAt), b.stories, story);
+  if (!card) return null;
+  const file = path.join(mkdtempSync(path.join(tmpdir(), "thumb-")), "thumbnail.jpg");
+  return renderThumbnail(card, file) ? readFileSync(file) : null;
+}
+
+/** What a channel records of its thumbnail: set (and which design), still to set, or nothing (refused). */
+type ThumbState = { thumb?: "set" | "pending"; thumbV?: number };
+
+async function shortThumb(yt: YouTubeAccess, id: string, b: Bulletin, story: number | null, file: string): Promise<ThumbState> {
   try {
-    return await thumbnailWhenReady(yt, id, readFileSync(file));
+    const designed = designedThumb(b, story);
+    const thumb = await thumbnailWhenReady(yt, id, designed ?? readFileSync(file));
+    return thumb === "set" ? { thumb, thumbV: designed ? THUMB_VERSION : 1 } : { thumb };
   } catch (e) {
     say(`- YouTube: the thumbnail couldn't be set (${(e as Error).message})`);
-    return null;
+    return {};
   }
 }
 
 /** A thumbnail still to set (shortThumb's "pending"), tried again from its copy in R2: what `thumb` is now. */
-async function retryThumb(yt: YouTubeAccess, id: string, imageUrl: string): Promise<"set" | "pending" | undefined> {
+async function retryThumb(yt: YouTubeAccess, id: string, b: Bulletin, story: number | null, imageUrl: string): Promise<ThumbState | "pending"> {
   try {
     if (!(await shortProcessed(yt, id))) return "pending";
-    const res = await fetch(imageUrl, { signal: AbortSignal.timeout(30_000) });
-    if (!res.ok) throw new Error(`the image answered ${res.status}`);
-    await setShortThumbnail(yt, id, new Uint8Array(await res.arrayBuffer()));
-    return "set";
+    let image = designedThumb(b, story);
+    const version = image ? THUMB_VERSION : 1;
+    if (!image) {
+      const res = await fetch(imageUrl, { signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new Error(`the image answered ${res.status}`);
+      image = new Uint8Array(await res.arrayBuffer());
+    }
+    await setShortThumbnail(yt, id, image);
+    return { thumb: "set", thumbV: version };
   } catch (e) {
     say(`- YouTube: a thumbnail couldn't be set (${(e as Error).message})`);
-    return undefined;
+    return { thumb: undefined };
   }
 }
 
@@ -433,10 +456,11 @@ async function prepareChannels(db: Db, id: string, fb: GraphAccess, caption: str
       }
       const video = readFileSync(file);
       const out = await uploadShort(yt, video, { ...text, at });
-      // Its thumbnail is the bulletin's cover: left to itself, YouTube picks a frame, a different kind every time.
-      const thumb = await shortThumb(yt, out.id, path.join(dir, "bulletin.cover.jpg"));
-      b = await setChannel(db, id, "youtube", { state: out.scheduled ? "waiting" : "posted", id: out.id, link: shortLink(out.id), ...(out.scheduled ? {} : { at: new Date().toISOString() }), ...(thumb ? { thumb } : {}) });
-      say(`- YouTube: uploaded as a Short${leadFirst ? ", the first story first" : ""}, ${out.scheduled ? "scheduled for its time" : "public now"}${thumb === "set" ? ", the cover as its thumbnail" : thumb === "pending" ? "; its thumbnail waits for YouTube to process the video" : ""}`);
+      // Its thumbnail is designed (the first headline, large); the cover when that can't be made. Left to itself,
+      // YouTube picks a frame, a different kind every time.
+      const { thumb, thumbV } = await shortThumb(yt, out.id, b, null, path.join(dir, "bulletin.cover.jpg"));
+      b = await setChannel(db, id, "youtube", { state: out.scheduled ? "waiting" : "posted", id: out.id, link: shortLink(out.id), ...(out.scheduled ? {} : { at: new Date().toISOString() }), ...(thumb ? { thumb } : {}), ...(thumbV ? { thumbV } : {}) });
+      say(`- YouTube: uploaded as a Short${leadFirst ? ", the first story first" : ""}, ${out.scheduled ? "scheduled for its time" : "public now"}${thumb === "set" ? `, ${thumbV === THUMB_VERSION ? "its designed thumbnail" : "the cover as its thumbnail"}` : thumb === "pending" ? "; its thumbnail waits for YouTube to process the video" : ""}`);
     } catch (e) {
       b = await setChannel(db, id, "youtube", { state: "failed", error: (e as Error).message });
       say(`- YouTube: couldn't be uploaded (${(e as Error).message})`);
@@ -546,8 +570,8 @@ async function prepareClip(db: Db, id: string, fb: GraphAccess, dir: string, at:
     if (clipOnYoutube(already, sw.youtubeMax)) {
       try {
         const out = await uploadShort(yt, bytes, { title: text.title, description: text.description, tags: text.tags, at: due });
-        const thumb = await shortThumb(yt, out.id, still);
-        clip.youtube = { state: out.scheduled ? "waiting" : "posted", id: out.id, link: shortLink(out.id), ...(thumb ? { thumb } : {}) };
+        const { thumb, thumbV } = await shortThumb(yt, out.id, b, index, still);
+        clip.youtube = { state: out.scheduled ? "waiting" : "posted", id: out.id, link: shortLink(out.id), ...(thumb ? { thumb } : {}), ...(thumbV ? { thumbV } : {}) };
       } catch (e) {
         clip.youtube = failed(e);
       }

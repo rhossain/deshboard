@@ -34,7 +34,7 @@ on:
           - yt-check          # the channel YT_REFRESH_TOKEN signs in to, whether it may upload, and how its latest uploads stand (received, processed, public); uploads nothing (arg: video ids, optional)
           - yt-test-upload    # uploads three private 10-second test videos through the API (plain settings, the bulletins' settings, the bulletins' own upload code), reports whether YouTube processes each, then deletes them (arg: a kept bulletin's media.bartaboard.com video link to send instead of the generated one)
           - yt-text-test      # sends one kept bulletin video six ways through the bulletins' upload code (real text, and without the link, tags, #Shorts…), reports which YouTube processes, deletes them (arg: its media.bartaboard.com …/video.mp4 link, then "quiet" to leave one upload unasked-about for 8 minutes)
-          - yt-thumbnails     # sets the thumbnail of the Shorts already on the channel that have none of their own (the bulletin's cover; a settled frame for a story on its own); safe to run again (arg: how many days back, default 30; add "dry" to only list them)
+          - yt-thumbnails     # sets the designed thumbnail (bulletin-thumbnail.ts) on the Shorts already on the channel that don't have it; safe to run again (arg: how many days back, default 30; add "dry" to only list them)
           - bulletin-try      # makes one video bulletin from the live board (scripts, voice, render) and sends it to Telegram; posts nothing (arg: stories, 3 to 6)
       arg:
         description: "Argument for the task (access-setup: the Zero Trust team name, e.g. bartaboard; d1-query: the SQL; bulletin-try: how many stories)"
@@ -470,7 +470,6 @@ jobs:
           SOCIAL_DB_TOKEN: ${{ secrets.SOCIAL_DB_TOKEN }}
           ARG: ${{ inputs.arg }}
         run: |
-          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
           npm ci --no-audit --no-fund
           days=$(echo "$ARG" | grep -oE '[0-9]+' | head -1)
           case "$ARG" in *dry*) dry=--dry ;; *) dry= ;; esac
