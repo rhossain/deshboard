@@ -31,6 +31,12 @@ on:
           - d1-backup         # exports the database with SOCIAL_DB_TOKEN, as the deploy's daily backup does, as this run's artifact
           - fb-token-check    # whose token FB_PAGE_TOKEN is, its scopes and expiry
           - ig-check          # the Instagram account connected to the Page, whether the token may post to it, its allowance
+          - yt-check          # the channel YT_REFRESH_TOKEN signs in to, whether it may upload, and how its latest uploads stand (received, processed, public); uploads nothing (arg: video ids, optional)
+          - yt-test-upload    # uploads three private 10-second test videos through the API (plain settings, the bulletins' settings, the bulletins' own upload code), reports whether YouTube processes each, then deletes them (arg: a kept bulletin's media.bartaboard.com video link to send instead of the generated one)
+          - yt-text-test      # sends one kept bulletin video six ways through the bulletins' upload code (real text, and without the link, tags, #Shorts…), reports which YouTube processes, deletes them (arg: its media.bartaboard.com …/video.mp4 link, then "quiet" to leave one upload unasked-about for 8 minutes)
+          - yt-thumbnails     # sets the designed thumbnail (bulletin-thumbnail.ts) on the Shorts already on the channel that don't have it; safe to run again (arg: how many days back, default 30; add "dry" to only list them)
+          - fb-thumbnails     # the same for the Page's videos (bulletins and stories on their own); safe to run again (arg: days back, default 30; add "dry" to only list them)
+          - clip-try          # makes the longer single-story video for the latest bulletin's story (script, voice, render) and sends it to Telegram; posts nothing
           - bulletin-try      # makes one video bulletin from the live board (scripts, voice, render) and sends it to Telegram; posts nothing (arg: stories, 3 to 6)
       arg:
         description: "Argument for the task (access-setup: the Zero Trust team name, e.g. bartaboard; d1-query: the SQL; bulletin-try: how many stories)"
@@ -338,10 +344,169 @@ jobs:
             echo "No Instagram account is connected to the Page yet (docs/instagram.md, Setting up)." | tee -a "$REPORT"
           fi
 
+      # YouTube (docs/bulletin.md): signs in with YT_CLIENT_ID, YT_CLIENT_SECRET and YT_REFRESH_TOKEN as the bulletin
+      # run does, then asks which channel that is (it must be Bartaboard's, not the owner's own) and what the sign-in
+      # may do (the youtube scope uploads and deletes). Reads only.
+      - name: yt-check
+        if: inputs.task == 'yt-check'
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          ARG: ${{ inputs.arg }}
+        run: |
+          for v in YT_CLIENT_ID YT_CLIENT_SECRET YT_REFRESH_TOKEN; do
+            [ -n "${!v}" ] && echo "✓ $v is set" || echo "✗ $v is missing"
+          done | tee -a "$REPORT"
+          got=$(curl -sS https://oauth2.googleapis.com/token \
+            --data-urlencode "client_id=$YT_CLIENT_ID" --data-urlencode "client_secret=$YT_CLIENT_SECRET" \
+            --data-urlencode "refresh_token=$YT_REFRESH_TOKEN" --data-urlencode "grant_type=refresh_token")
+          AT=$(echo "$got" | jq -r '.access_token // empty')
+          if [ -z "$AT" ]; then
+            echo "✗ Google refused the sign-in: $(echo "$got" | jq -c '{error, error_description}')" | tee -a "$REPORT"
+            exit 1
+          fi
+          echo "✓ signed in" | tee -a "$REPORT"
+          scope=$(curl -sS "https://oauth2.googleapis.com/tokeninfo?access_token=$AT" | jq -r '.scope // ""')
+          case " $scope " in *" https://www.googleapis.com/auth/youtube "*) echo "✓ may upload and delete (youtube scope)" ;; *) echo "✗ scope is '$scope', not https://www.googleapis.com/auth/youtube" ;; esac | tee -a "$REPORT"
+          echo "channel: $(curl -sS -H "Authorization: Bearer $AT" "https://www.googleapis.com/youtube/v3/channels?part=snippet,status,statistics&mine=true" \
+            | jq -c '{channels: [.items[]? | {id, title: .snippet.title, handle: .snippet.customUrl, privacyStatus: .status.privacyStatus, longUploads: .status.longUploadsStatus, videos: .statistics.videoCount}], error: .error.message}')" | tee -a "$REPORT"
+          # The latest uploads (and any ids in arg): whether YouTube got the whole file, processed it, and made it public.
+          # status, processingDetails, fileDetails and suggestions are the owner's view; one unit per call.
+          uploads=$(curl -sS -H "Authorization: Bearer $AT" "https://www.googleapis.com/youtube/v3/channels?part=contentDetails&mine=true" | jq -r '.items[0].contentDetails.relatedPlaylists.uploads // empty')
+          ids=$(echo "${ARG//[^A-Za-z0-9_,-]/}" | tr ',' '\n')
+          if [ -n "$uploads" ]; then
+            ids="$ids"$'\n'"$(curl -sS -H "Authorization: Bearer $AT" "https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&maxResults=5&playlistId=$uploads" | jq -r '.items[]?.contentDetails.videoId')"
+          fi
+          ids=$(echo "$ids" | { grep -v '^$' || true; } | sort -u | paste -sd, -)
+          if [ -z "$ids" ]; then echo "uploads: none found" | tee -a "$REPORT"; exit 0; fi
+          curl -sS -H "Authorization: Bearer $AT" "https://www.googleapis.com/youtube/v3/videos?part=snippet,status,processingDetails,fileDetails,suggestions&id=$ids" \
+            | jq -c '.error.message // empty, (.items[]? | {id, title: .snippet.title, published: .snippet.publishedAt, upload: .status.uploadStatus, failure: .status.failureReason, rejection: .status.rejectionReason, privacy: .status.privacyStatus, publishAt: .status.publishAt, processing: .processingDetails.processingStatus, processingFailure: .processingDetails.processingFailureReason, progress: .processingDetails.processingProgress, fileSize: .fileDetails.fileSize, fileType: .fileDetails.fileType, container: .fileDetails.container, duration: .fileDetails.durationMs, videoStreams: .fileDetails.videoStreams, audioStreams: .fileDetails.audioStreams, errors: .suggestions.processingErrors, warnings: .suggestions.processingWarnings})' \
+            | sed 's/^/upload: /' | tee -a "$REPORT"
+
+      # Why API uploads stay at "Processing will begin shortly": the same small test video sent twice through the
+      # API, once with plain settings and once with the bulletins' settings (News, Bangla, AI label, scheduled),
+      # each watched for five minutes. Both are private and deleted at the end.
+      - name: yt-test-upload
+        if: inputs.task == 'yt-test-upload'
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          ARG: ${{ inputs.arg }}
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
+          if [ -n "$ARG" ]; then
+            # A kept bulletin video instead of the generated one (only from the site's own media host).
+            case "$ARG" in https://media.bartaboard.com/bulletins/*.mp4) ;; *) echo "✗ arg must be a https://media.bartaboard.com/bulletins/…mp4 link" | tee -a "$REPORT"; exit 1 ;; esac
+            curl -sSf -o /tmp/t.mp4 "$ARG"
+            echo "file: $ARG, $(stat -c %s /tmp/t.mp4) bytes, $(ffprobe -v error -show_entries stream=codec_name,profile,width,height,pix_fmt,r_frame_rate,sample_rate,channels:format=duration,format_name -of compact=p=0:nk=0 /tmp/t.mp4 | paste -sd' ' -)" | tee -a "$REPORT"
+          else
+          ffmpeg -loglevel error -y -f lavfi -i "color=c=0x0f766e:s=1080x1920:d=10" -f lavfi -i "sine=frequency=440:duration=10" \
+            -c:v libx264 -preset veryfast -pix_fmt yuv420p -r 30 -g 90 -keyint_min 30 -flags +cgop -crf 20 \
+            -c:a aac -ar 48000 -ac 2 -b:a 160k -movflags +faststart -shortest /tmp/t.mp4
+          fi
+          size=$(stat -c %s /tmp/t.mp4)
+          AT=$(curl -sS https://oauth2.googleapis.com/token \
+            --data-urlencode "client_id=$YT_CLIENT_ID" --data-urlencode "client_secret=$YT_CLIENT_SECRET" \
+            --data-urlencode "refresh_token=$YT_REFRESH_TOKEN" --data-urlencode "grant_type=refresh_token" | jq -r '.access_token // empty')
+          [ -n "$AT" ] || { echo "✗ Google refused the sign-in" | tee -a "$REPORT"; exit 1; }
+          at=$(date -u -d '+2 hours' +%Y-%m-%dT%H:%M:%S.000Z)
+          upload() { # $1 = metadata JSON → prints the video id
+            loc=$(curl -sS -D - -o /dev/null -X POST "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status" \
+              -H "Authorization: Bearer $AT" -H "Content-Type: application/json; charset=UTF-8" \
+              -H "X-Upload-Content-Length: $size" -H "X-Upload-Content-Type: video/mp4" --data "$1" | tr -d '\r' | awk 'tolower($1)=="location:"{print $2}')
+            [ -n "$loc" ] || { echo "✗ no upload session" >&2; return 1; }
+            curl -sS -X PUT "$loc" -H "Content-Type: video/mp4" --data-binary @/tmp/t.mp4 | jq -r '.id // empty'
+          }
+          plain=$(upload '{"snippet":{"title":"api test plain","categoryId":"22"},"status":{"privacyStatus":"private"}}')
+          bulletin=$(upload "{\"snippet\":{\"title\":\"api test bulletin settings\",\"description\":\"test\",\"categoryId\":\"25\",\"defaultLanguage\":\"bn\",\"defaultAudioLanguage\":\"bn\"},\"status\":{\"privacyStatus\":\"private\",\"publishAt\":\"$at\",\"selfDeclaredMadeForKids\":false,\"containsSyntheticMedia\":true}}")
+          # The third goes through the bulletins' own code (src/lib/youtube-upload.ts), to tell its way of sending from curl's.
+          npm ci --no-audit --no-fund --silent
+          cat > /tmp/up.ts <<'TS'
+          import { readFileSync } from "node:fs";
+          import { uploadShort, youtubeFromEnv } from "./src/lib/youtube-upload";
+          const yt = youtubeFromEnv(process.env)!;
+          uploadShort(yt, readFileSync("/tmp/t.mp4"), { title: "api test bulletin code", description: "test", at: Date.now() + 2 * 3600_000 })
+            .then((r) => console.log(r.id), (e) => { console.error(e.message); process.exit(1); });
+          TS
+          cp /tmp/up.ts ./up-test.ts
+          code=$(npx tsx ./up-test.ts) || code=""
+          rm -f ./up-test.ts
+          echo "uploaded: plain=$plain bulletin-settings=$bulletin bulletin-code=$code" | tee -a "$REPORT"
+          bulletin="$bulletin,$code"
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            sleep 30
+            st=$(curl -sS -H "Authorization: Bearer $AT" "https://www.googleapis.com/youtube/v3/videos?part=status,processingDetails&id=$plain,$bulletin" \
+              | jq -r '[.items[]? | "\(.id) \(.status.uploadStatus) \(.processingDetails.processingStatus)"] | join(" | ")')
+            echo "after $((i*30))s: $st"
+            case "$st" in *processing*) ;; *) break ;; esac
+          done
+          echo "final: $st" | tee -a "$REPORT"
+          for v in $plain ${bulletin//,/ }; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE -H "Authorization: Bearer $AT" "https://www.googleapis.com/youtube/v3/videos?id=$v")
+            echo "deleted $v: HTTP $code" | tee -a "$REPORT"
+          done
+
+      - name: yt-text-test
+        if: inputs.task == 'yt-text-test'
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          ARG: ${{ inputs.arg }}
+        run: |
+          npm ci --no-audit --no-fund --silent
+          npx tsx scripts/yt-upload-test.ts $ARG
+
       # One bulletin, start to finish, with the real services (docs/bulletin.md): stories from the live board, a
       # script for each from its article (Claude), the voice (ElevenLabs), the render (Chrome and ffmpeg, both on the
       # runner or installed here), then the video to the admin's Telegram chat. Nothing is queued or posted. The
       # spec, the clips and the video are this run's artifact for three days.
+      - name: yt-thumbnails
+        if: inputs.task == 'yt-thumbnails'
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          SOCIAL_DB_TOKEN: ${{ secrets.SOCIAL_DB_TOKEN }}
+          ARG: ${{ inputs.arg }}
+        run: |
+          npm ci --no-audit --no-fund
+          days=$(echo "$ARG" | grep -oE '[0-9]+' | head -1)
+          case "$ARG" in *dry*) dry=--dry ;; *) dry= ;; esac
+          npx tsx scripts/youtube-thumbnails.ts ${days:-30} $dry | tee -a "$REPORT"
+
+      - name: fb-thumbnails
+        if: inputs.task == 'fb-thumbnails'
+        env:
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          FB_PAGE_ID: ${{ vars.FB_PAGE_ID }}
+          SOCIAL_DB_TOKEN: ${{ secrets.SOCIAL_DB_TOKEN }}
+          ARG: ${{ inputs.arg }}
+        run: |
+          npm ci --no-audit --no-fund
+          days=$(echo "$ARG" | grep -oE '[0-9]+' | head -1)
+          case "$ARG" in *dry*) dry=--dry ;; *) dry= ;; esac
+          npx tsx scripts/youtube-thumbnails.ts facebook ${days:-30} $dry | tee -a "$REPORT"
+
+      - name: clip-try
+        if: inputs.task == 'clip-try'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ vars.TELEGRAM_ADMIN_CHAT_ID }}
+          SOCIAL_DB_TOKEN: ${{ secrets.SOCIAL_DB_TOKEN }}
+          BULLETIN_MODEL: ${{ vars.BULLETIN_MODEL }}
+          BULLETIN_VOICE_ID: ${{ vars.BULLETIN_VOICE_ID }}
+          BULLETIN_VOICE_MODEL: ${{ vars.BULLETIN_VOICE_MODEL }}
+          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; }
+          npm ci --no-audit --no-fund
+          npx tsx scripts/clip-try.ts | tee -a "$REPORT"
+
       - name: bulletin-try
         if: inputs.task == 'bulletin-try'
         env:

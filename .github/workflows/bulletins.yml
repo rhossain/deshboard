@@ -29,7 +29,7 @@ jobs:
   make:
     if: contains(fromJSON('["dry","on"]'), vars.BULLETINS)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
         with:
@@ -47,6 +47,11 @@ jobs:
           BULLETIN_ID: ${{ inputs.id }}
           BULLETINS: ${{ vars.BULLETINS }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          # The single story's longer script (long-clip.ts): without the key it is cut from the bulletin as before.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BULLETIN_MODEL: ${{ vars.BULLETIN_MODEL }}
+          ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          BULLETIN_CLIP_LONG: ${{ vars.BULLETIN_CLIP_LONG }}
           BULLETIN_VOICE_ID: ${{ vars.BULLETIN_VOICE_ID }}
           BULLETIN_VOICE_MODEL: ${{ vars.BULLETIN_VOICE_MODEL }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
