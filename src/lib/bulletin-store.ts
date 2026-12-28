@@ -20,8 +20,12 @@ export interface BulletinMedia {
   web: string;
   /** The story's cut, 60 seconds at most (the video itself when it is that short). */
   story: string;
-  /** The cover: the video's first frame, its thumbnail everywhere. */
+  /** The cover: the video's first frame. */
   cover: string;
+  /** The designed thumbnail (bulletin-thumbnail.ts), its thumbnail everywhere; without one, the cover is. */
+  poster?: string;
+  /** Which design the Page's video has as its thumbnail (THUMB_VERSION); none, the cover. */
+  fbThumbV?: number;
   /** Seconds: the video's, and the story's. */
   duration: number;
   storyDuration: number;
@@ -62,8 +66,10 @@ export interface BulletinClip {
   /** Its file (R2), and its length in seconds. */
   video: string;
   duration: number;
-  /** A settled frame of the story (R2): its thumbnail. */
+  /** A settled frame of the story (R2). */
   cover?: string;
+  /** The designed thumbnail (R2), its thumbnail everywhere; without one, the frame is. */
+  poster?: string;
   facebook?: ChannelState;
   instagram?: ChannelState;
   youtube?: ChannelState;

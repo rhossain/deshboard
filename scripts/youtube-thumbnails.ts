@@ -5,7 +5,10 @@
  * set, while YouTube refused them (the channel's phone number wasn't verified until 28 December 2026), or with an
  * earlier design. Needs Chrome. Run by hand: ops.yml, task yt-thumbnails.
  *
- *   npx tsx scripts/youtube-thumbnails.ts [days=30] [--dry]
+ * With `facebook` it does the same for the Page's videos (the bulletins and the stories on their own; ops.yml, task
+ * fb-thumbnails). Instagram has no such step: a Reel's cover can't be changed through the API once it is out.
+ *
+ *   npx tsx scripts/youtube-thumbnails.ts [facebook] [days=30] [--dry]
  *
  * Safe to run again: a Short whose thumbnail was set is marked (thumb "set", thumbV the design) and passed over. Stops at YouTube's
  * limit on thumbnails (429) or a refusal (403), saying how far it got.
@@ -16,6 +19,8 @@ import path from "node:path";
 import { renderThumbnail } from "../src/lib/bulletin-media";
 import { type Bulletin, type ChannelState, getBulletin, listBulletins, setChannel } from "../src/lib/bulletin-store";
 import { THUMB_VERSION, thumbnailCard } from "../src/lib/bulletin-thumbnail";
+import { setThumbnail } from "../src/lib/facebook-reels";
+import { graphFromEnv } from "../src/lib/facebook-graph";
 import { apiAccessFromEnv, fromApi } from "../src/lib/social-db";
 import { setShortThumbnail, shortProcessed, youtubeFromEnv } from "../src/lib/youtube-upload";
 
@@ -37,7 +42,65 @@ function designed(b: Bulletin, story: number | null, dir: string): Uint8Array {
   return readFileSync(file);
 }
 
+/** The Page's videos: the bulletin's (fbPostId) and its story's on its own, each given the designed thumbnail. */
+async function facebook(): Promise<void> {
+  const fb = graphFromEnv(env);
+  const access = apiAccessFromEnv(env, readFileSync("wrangler.toml", "utf8"));
+  if (!fb || !access) throw new Error("FB_PAGE_TOKEN, FB_PAGE_ID and the database's token are needed");
+  const db = fromApi(access);
+  const dir = mkdtempSync(path.join(tmpdir(), "fb-thumbs-"));
+  const all = await listBulletins(db, { from: new Date(Date.now() - days * 86_400_000).toISOString(), limit: 500 });
+  let set = 0;
+  let passed = 0;
+  let refusedInARow = 0;
+  for (const b of all) {
+    const jobs: { what: string; id: string; story: number | null; mark: () => Promise<unknown> }[] = [];
+    const media = b.channels.media;
+    if (b.fbPostId && media && (b.status === "posted" || b.status === "ready") && (media.fbThumbV ?? 1) < THUMB_VERSION)
+      jobs.push({ what: "bulletin", id: b.fbPostId, story: null, mark: async () => setChannel(db, b.id, "media", { ...((await getBulletin(db, b.id))?.channels.media ?? media), fbThumbV: THUMB_VERSION }, "ops") });
+    const clip = b.channels.clip;
+    const reel = clip?.facebook;
+    if (clip && wants(reel))
+      jobs.push({
+        what: `story ${clip.story + 1}`,
+        id: reel.id,
+        story: clip.story,
+        mark: async () => {
+          const now = (await getBulletin(db, b.id))?.channels.clip ?? clip;
+          return setChannel(db, b.id, "clip", { ...now, facebook: { ...(now.facebook ?? reel), thumb: "set", thumbV: THUMB_VERSION } }, "ops");
+        },
+      });
+    for (const job of jobs) {
+      const label = `${b.scheduledAt.slice(0, 16)} ${job.what} (${job.id})`;
+      try {
+        const image = designed(b, job.story, dir);
+        if (dry) {
+          say(`- ${label}: would be set`);
+          continue;
+        }
+        const took = await setThumbnail(fb, job.id, image, 1);
+        if (!took.ok) throw new Error(took.why);
+        await job.mark();
+        set++;
+        refusedInARow = 0;
+        say(`- ${label}: set`);
+        await sleep(1000);
+      } catch (e) {
+        passed++;
+        refusedInARow++;
+        say(`- ${label}: couldn't be set (${(e as Error).message})`);
+      }
+    }
+    if (refusedInARow >= 8) {
+      say("Stopped: Facebook refused eight in a row.");
+      break;
+    }
+  }
+  say(`${set} thumbnail(s) set on the Page, ${passed} passed over, of ${all.length} bulletin(s) in ${days} days`);
+}
+
 async function main(): Promise<void> {
+  if (process.argv.includes("facebook")) return facebook();
   const yt = youtubeFromEnv(env);
   const access = apiAccessFromEnv(env, readFileSync("wrangler.toml", "utf8"));
   if (!yt || !access) throw new Error("YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN and the database's token are needed");

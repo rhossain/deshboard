@@ -1,5 +1,5 @@
 /**
- * A YouTube Short's thumbnail (docs/bulletin.md, "Thumbnails on YouTube"): what it says. The picture itself is
+ * A video's thumbnail on YouTube, the Page and Instagram (docs/bulletin.md, "Thumbnails on YouTube"): what it says. The picture itself is
  * scripts/bulletin/thumbnail.html, rendered by scripts/render-thumbnail.mjs: the logo, one chip, the headline as large
  * as it fits, the site. The video's cover and a frame of a story carry too much to read in the channel's grid.
  */

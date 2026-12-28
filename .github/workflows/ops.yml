@@ -35,6 +35,7 @@ on:
           - yt-test-upload    # uploads three private 10-second test videos through the API (plain settings, the bulletins' settings, the bulletins' own upload code), reports whether YouTube processes each, then deletes them (arg: a kept bulletin's media.bartaboard.com video link to send instead of the generated one)
           - yt-text-test      # sends one kept bulletin video six ways through the bulletins' upload code (real text, and without the link, tags, #Shorts…), reports which YouTube processes, deletes them (arg: its media.bartaboard.com …/video.mp4 link, then "quiet" to leave one upload unasked-about for 8 minutes)
           - yt-thumbnails     # sets the designed thumbnail (bulletin-thumbnail.ts) on the Shorts already on the channel that don't have it; safe to run again (arg: how many days back, default 30; add "dry" to only list them)
+          - fb-thumbnails     # the same for the Page's videos (bulletins and stories on their own); safe to run again (arg: days back, default 30; add "dry" to only list them)
           - bulletin-try      # makes one video bulletin from the live board (scripts, voice, render) and sends it to Telegram; posts nothing (arg: stories, 3 to 6)
       arg:
         description: "Argument for the task (access-setup: the Zero Trust team name, e.g. bartaboard; d1-query: the SQL; bulletin-try: how many stories)"
@@ -474,6 +475,19 @@ jobs:
           days=$(echo "$ARG" | grep -oE '[0-9]+' | head -1)
           case "$ARG" in *dry*) dry=--dry ;; *) dry= ;; esac
           npx tsx scripts/youtube-thumbnails.ts ${days:-30} $dry | tee -a "$REPORT"
+
+      - name: fb-thumbnails
+        if: inputs.task == 'fb-thumbnails'
+        env:
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          FB_PAGE_ID: ${{ vars.FB_PAGE_ID }}
+          SOCIAL_DB_TOKEN: ${{ secrets.SOCIAL_DB_TOKEN }}
+          ARG: ${{ inputs.arg }}
+        run: |
+          npm ci --no-audit --no-fund
+          days=$(echo "$ARG" | grep -oE '[0-9]+' | head -1)
+          case "$ARG" in *dry*) dry=--dry ;; *) dry= ;; esac
+          npx tsx scripts/youtube-thumbnails.ts facebook ${days:-30} $dry | tee -a "$REPORT"
 
       - name: bulletin-try
         if: inputs.task == 'bulletin-try'

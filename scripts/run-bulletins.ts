@@ -315,7 +315,7 @@ async function plan(db: Db): Promise<void> {
  * website's copy, the story's cut and the cover. Null, and said why, when R2 isn't set up or a step fails: the
  * Facebook Reel doesn't need them.
  */
-async function storeMedia(id: string, dir: string, video: string, storyCount: number): Promise<BulletinMedia | null> {
+async function storeMedia(id: string, dir: string, video: string, storyCount: number, designed: Uint8Array | null): Promise<BulletinMedia | null> {
   const r2 = r2FromEnv(env);
   if (!r2) {
     say("- files: not kept (R2 isn't set up: R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY), so no website, story or Instagram");
@@ -337,11 +337,21 @@ async function storeMedia(id: string, dir: string, video: string, storyCount: nu
     // A name per making: a bulletin made again never meets an old copy in a cache.
     const folder = `bulletins/${id}-${Date.now().toString(36)}`;
     const put = (file: string, name: string, type: string) => putObject(r2, `${folder}/${name}`, readFileSync(file), type);
+    // The designed thumbnail, kept beside the cover: what the Page, Instagram and YouTube show for the video.
+    const poster = async (): Promise<{ poster?: string }> => {
+      if (!designed) {
+        say("- thumbnail: the designed one couldn't be made, so the cover is used");
+        return {};
+      }
+      writeFileSync(`${base}.thumb.jpg`, designed);
+      return { poster: await putObject(r2, `${folder}/thumb.jpg`, designed, "image/jpeg") };
+    };
     const media: BulletinMedia = {
       video: await put(video, "video.mp4", "video/mp4"),
       web: await put(web, "web.mp4", "video/mp4"),
       story: story === video ? "" : await put(story, "story.mp4", "video/mp4"),
       cover: await put(`${base}.cover.jpg`, "cover.jpg", "image/jpeg"),
+      ...(await poster()),
       duration: durationOf(video) ?? 0,
       storyDuration: durationOf(story) ?? 0,
       storyKeeps,
@@ -364,7 +374,7 @@ async function storeMedia(id: string, dir: string, video: string, storyCount: nu
  * A Short's thumbnail as designed (bulletin-thumbnail.ts): the bulletin's own (`story` null) or one story's. Null
  * when it can't be made (no Chrome here), and the caller uses the cover or a frame instead.
  */
-function designedThumb(b: Bulletin, story: number | null): Uint8Array | null {
+function designedThumb(b: Pick<Bulletin, "scheduledAt" | "stories">, story: number | null): Uint8Array | null {
   const card = thumbnailCard(Date.parse(b.scheduledAt), b.stories, story);
   if (!card) return null;
   const file = path.join(mkdtempSync(path.join(tmpdir(), "thumb-")), "thumbnail.jpg");
@@ -419,7 +429,7 @@ async function prepareChannels(db: Db, id: string, fb: GraphAccess, caption: str
   else if (!media) b = await setChannel(db, id, "instagram", noFiles);
   else {
     try {
-      const container = await prepareReel(fb, { videoUrl: media.video, caption: caption.slice(0, 2200), coverUrl: media.cover }, { igUserId: env.IG_USER_ID?.trim() || undefined });
+      const container = await prepareReel(fb, { videoUrl: media.video, caption: caption.slice(0, 2200), coverUrl: media.poster ?? media.cover }, { igUserId: env.IG_USER_ID?.trim() || undefined });
       b = await setChannel(db, id, "instagram", { state: "waiting", id: container });
       say("- Instagram: the Reel is being prepared, to go out at its time");
     } catch (e) {
@@ -497,7 +507,7 @@ async function postChannel(db: Db, b: Bulletin, name: "story" | "instagram", fb:
       say(`- ${when}: Instagram couldn't take the video (${state.detail})`);
       return;
     }
-    const again = await prepareReel(fb, { videoUrl: media.video, caption: (b.caption || "").slice(0, 2200), coverUrl: media.cover }, { igUserId });
+    const again = await prepareReel(fb, { videoUrl: media.video, caption: (b.caption || "").slice(0, 2200), coverUrl: media.poster ?? media.cover }, { igUserId });
     await setChannel(db, b.id, "instagram", { state: "waiting", id: again, error: `made again after ${state.detail}` });
     say(`- ${when}: Instagram's container ${state.detail}; made again, for the next run`);
     return;
@@ -544,19 +554,22 @@ async function prepareClip(db: Db, id: string, fb: GraphAccess, dir: string, at:
   const still = path.join(dir, "clip.jpg");
   makeStill(file, still, Math.min(3, seconds / 2));
   clip.cover = await putObject(r2, key.replace(/clip\.mp4$/, "clip.jpg"), readFileSync(still), "image/jpeg").catch(() => undefined);
+  // Its designed thumbnail (the story's headline, large): what the Page, Instagram and YouTube show; the frame without it.
+  const designed = designedThumb(b, index);
+  if (designed) clip.poster = await putObject(r2, key.replace(/clip\.mp4$/, "clip.thumb.jpg"), designed, "image/jpeg").catch(() => undefined);
 
   // The Page: a Reel scheduled for its time.
   try {
     const out = await publishVideo(fb, bytes, { description: text.caption, title: story.headline.slice(0, 250), at: due, seconds, aiMade: true });
-    clip.facebook = { state: "waiting", id: out.videoId };
-    await setThumbnail(fb, out.videoId, readFileSync(still), 2, 10_000).catch(() => null);
+    const took = await setThumbnail(fb, out.videoId, designed ?? readFileSync(still), 2, 10_000).catch(() => null);
+    clip.facebook = { state: "waiting", id: out.videoId, ...(took?.ok && designed ? { thumb: "set" as const, thumbV: THUMB_VERSION } : {}) };
   } catch (e) {
     clip.facebook = failed(e);
   }
   // Instagram: the container now, published by the timed run at its time.
   if (channelSwitches(env).instagram) {
     try {
-      clip.instagram = { state: "waiting", id: await prepareReel(fb, { videoUrl: clip.video, caption: text.caption.slice(0, 2200), thumbOffsetMs: Math.min(3000, (seconds * 1000) / 2) }, { igUserId: env.IG_USER_ID?.trim() || undefined }) };
+      clip.instagram = { state: "waiting", id: await prepareReel(fb, { videoUrl: clip.video, caption: text.caption.slice(0, 2200), ...(clip.poster ? { coverUrl: clip.poster } : { thumbOffsetMs: Math.min(3000, (seconds * 1000) / 2) }) }, { igUserId: env.IG_USER_ID?.trim() || undefined }) };
     } catch (e) {
       clip.instagram = failed(e);
     }
@@ -736,7 +749,7 @@ async function make(db: Db, id: string): Promise<number> {
     const probe = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", video], { encoding: "utf8" });
     const duration = Math.round(Number(probe.stdout) * 10) / 10 || null;
     say(`- render: ${(bytes.length / 1e6).toFixed(1)} MB, ${duration ?? "?"} s`);
-    const media = await storeMedia(id, dir, video, stories.length);
+    const media = await storeMedia(id, dir, video, stories.length, designedThumb({ scheduledAt: new Date(at).toISOString(), stories: b.stories }, null));
     // Never the bulletin's undoing: without the channels column (migration 0006 not run yet), the Reel still goes out.
     if (media) b = await setChannel(db, id, "media", media).catch((e) => (say(`- files: kept, but not recorded (${(e as Error).message}); run the ops workflow's d1-migrate`), b!));
 
@@ -761,10 +774,12 @@ async function make(db: Db, id: string): Promise<number> {
     say(`- Facebook: ${out.kind === "reel" ? "a Reel" : "a Page video (too long for a Reel)"}, ${out.scheduled ? `scheduled for ${new Date(at).toISOString()}` : "going out now"}`);
     let done = await updateBulletin(db, id, b.version, { status: "ready", duration, error: null, caption, fbPostId: out.videoId }, "run", "bulletin.scheduled", { video: out.videoId, kind: out.kind, scheduled: out.scheduled });
     // Its cover as the thumbnail, so the Page shows what the bulletin is rather than a frame of Facebook's choosing.
-    const cover = video.replace(/\.mp4$/i, "") + ".cover.jpg";
+    const designedFile = video.replace(/\.mp4$/i, "") + ".thumb.jpg";
+    const cover = existsSync(designedFile) ? designedFile : video.replace(/\.mp4$/i, "") + ".cover.jpg";
     if (existsSync(cover)) {
       const thumb = await setThumbnail(fb, out.videoId, readFileSync(cover));
-      say(thumb.ok ? "- Facebook: the cover is its thumbnail" : `- Facebook: the cover wasn't taken as its thumbnail (${thumb.why}); the video's first frame is the same picture`);
+      say(thumb.ok ? `- Facebook: ${cover === designedFile ? "its designed thumbnail is set" : "the cover is its thumbnail"}` : `- Facebook: its thumbnail wasn't taken (${thumb.why}); Facebook shows a frame of its own`);
+      if (thumb.ok && cover === designedFile && media?.poster) await setChannel(db, id, "media", { ...media, fbThumbV: THUMB_VERSION }).catch(() => null);
     }
     if (!out.scheduled) {
       // Out now: Facebook takes a minute or two to process it. Past four, the next timed run looks again.

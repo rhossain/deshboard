@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- A YouTube Short's thumbnail (docs/bulletin.md, "Thumbnails on YouTube"): the logo, one chip, the headline as large as
-     it fits, the site. Nothing else, because in the channel's grid it is shown small, and cropped to 2:3 (about 150px
-     off the top and the bottom), so everything sits between y=220 and y=1700. Colours are the cover's, per look.
+     it fits, the site. Nothing else, because in the channel's grid it is shown small, and cropped: YouTube's to 2:3 (150px
+     off each end), Instagram's to 3:4 or 4:5 (up to 285px), so everything sits between y=290 and y=1630. Colours are the cover's, per look.
      Rendered by scripts/render-thumbnail.mjs, which fills __FONTS__, __BRAND__ and the card. -->
 <meta charset="utf-8"><style>
 @font-face{font-family:NSB;src:url(__FONTS__/NotoSansBengali-Medium.ttf);font-weight:500}
@@ -12,13 +12,13 @@ body[data-look=afternoon]{--ink:#fff;--soft:#c9c5bd;--hi:#5ccaa0;--on:#0b0d0f;--
 body[data-look=morning]{--ink:#15181c;--soft:#4a4f57;--hi:#0c6b4f;--on:#fff;--cover:radial-gradient(circle at 82% 10%,#f6c56f 0,transparent 44%),radial-gradient(circle at 0% 100%,#a8dcc3 0,transparent 44%),#f4eee2}
 body[data-look=evening]{--ink:#fbf4ea;--soft:#cdbfb8;--hi:#e9c7a0;--on:#170f14;--cover:radial-gradient(ellipse 120% 46% at 50% 108%,#c9714b 0,#8a3f4d66 38%,transparent 72%),radial-gradient(circle at 92% 0%,#3a2348 0,transparent 42%),linear-gradient(180deg,#150e1a,#0f0b12)}
 body[data-look=night]{--ink:#fff;--soft:#c2c7d8;--hi:#e6bb5e;--on:#0b0d0f;--cover:radial-gradient(circle at 80% 6%,#2c3c9e 0,transparent 46%),radial-gradient(circle at 10% 100%,#6a4b1e99 0,transparent 40%),#080d1b}
-#logo{position:absolute;left:80px;top:250px;width:330px}
-#mid{position:absolute;left:80px;width:920px;top:400px;height:1180px;display:flex;flex-direction:column;justify-content:center}
+#logo{position:absolute;left:80px;top:300px;width:330px}
+#mid{position:absolute;left:80px;width:920px;top:420px;height:1120px;display:flex;flex-direction:column;justify-content:center}
 #chip{align-self:flex-start;height:84px;padding:0 40px;border-radius:42px;background:var(--hi);color:var(--on);font-weight:700;font-size:46px;line-height:80px;white-space:nowrap;margin-bottom:54px}
 #bar{width:150px;height:10px;border-radius:5px;background:var(--hi);margin-top:60px}
 #hl{font-weight:700;line-height:1.28}
 #hl div{white-space:nowrap}
-#site{position:absolute;left:80px;top:1610px;font:700 44px sans-serif;color:var(--hi)}
+#site{position:absolute;left:80px;top:1572px;font:700 44px sans-serif;color:var(--hi)}
 </style><body><img id="logo"><div id="mid"><div id="chip"></div><div id="hl"></div><div id="bar"></div></div><div id="site">bartaboard.com</div>
 <script>
 const CARD=/*CARD*/null;
@@ -36,6 +36,6 @@ document.fonts.load('700 100px NSB').then(()=>{
   if(lines.length*px*1.28<=900&&lines.every((l)=>c.measureText(l).width<=920))break;
  }
  const h=document.getElementById('hl');h.style.fontSize=fit.px+'px';h.innerHTML=fit.lines.map((l)=>`<div>${esc(l)}</div>`).join('');
- window.READY={px:fit.px,lines:fit.lines.length,fits:h.getBoundingClientRect().bottom<=1560&&fit.lines.every((l)=>c.measureText(l).width<=920)};
+ window.READY={px:fit.px,lines:fit.lines.length,fits:h.getBoundingClientRect().bottom<=1500&&fit.lines.every((l)=>c.measureText(l).width<=920)};
 });
 </script>
