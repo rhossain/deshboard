@@ -62,7 +62,7 @@ import { bulletinSlug, bulletinsFile, siteBulletin } from "../src/lib/bulletin-s
 import { putObject, r2FromEnv } from "../src/lib/r2";
 import { CHANNEL_LATE_MS, CLIP_DELAY_MS, channelLine, channelStep, channelSwitches, clipOnYoutube, clipStep, clipStoryIndex, clipSwitches, destinationLines, youtubeStep } from "../src/lib/bulletin-channels";
 import { containerState, prepareReel, publishReel } from "../src/lib/instagram-graph";
-import { deleteShort, shortLink, TITLE_MAX, uploadShort, youtubeFromEnv } from "../src/lib/youtube-upload";
+import { deleteShort, setShortThumbnail, shortLink, thumbnailWhenReady, TITLE_MAX, uploadShort, youtubeFromEnv } from "../src/lib/youtube-upload";
 import { instagramNumbers, reelNumbers, slotSummary, statsDue, statsLine, takeSnapshot, totalViews, webPlays, youtubeNumbers } from "../src/lib/bulletin-stats";
 
 /** What the test uses of node:sqlite, which the project's Node types don't describe yet. */
@@ -472,6 +472,26 @@ test("YouTube: the channel's sign-in, the Short scheduled for its time and label
   assert.equal(seen[seen.length - 1].method, "DELETE");
   assert.match(seen[seen.length - 1].url, /videos\?id=yt123$/);
   assert.equal(shortLink("yt123"), "https://www.youtube.com/shorts/yt123");
+  // The Short's own thumbnail: only once YouTube has processed the video; "pending" when it hasn't in time.
+  const thumbCalls: { url: string; method: string; type?: string; size?: number }[] = [];
+  let asked = 0;
+  const thumbs = (async (url: string | URL, init?: RequestInit) => {
+    const u = String(url);
+    if (u.includes("oauth2.googleapis.com")) return new Response(JSON.stringify({ access_token: "t" }));
+    thumbCalls.push({ url: u, method: init?.method ?? "GET", type: (init?.headers as Record<string, string> | undefined)?.["Content-Type"], size: (init?.body as ArrayBuffer | undefined)?.byteLength });
+    if (u.includes("/videos?part=status,processingDetails")) return new Response(JSON.stringify({ items: [{ processingDetails: { processingStatus: ++asked >= 3 ? "succeeded" : "processing" } }] }));
+    if (u.includes("/thumbnails/set")) return new Response(JSON.stringify({ items: [] }));
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  const thumbWait = async () => {};
+  assert.equal(await thumbnailWhenReady(yt, "yt123", new Uint8Array(7), { tries: 2 }, thumbs, thumbWait), "pending");
+  assert.equal(thumbCalls.filter((c) => c.url.includes("/thumbnails/set")).length, 0);
+  assert.equal(await thumbnailWhenReady(yt, "yt123", new Uint8Array(7), { tries: 2 }, thumbs, thumbWait), "set");
+  const set = thumbCalls.find((c) => c.url.includes("/thumbnails/set"))!;
+  assert.match(set.url, /upload\/youtube\/v3\/thumbnails\/set\?videoId=yt123&uploadType=media$/);
+  assert.deepEqual([set.method, set.type, set.size], ["POST", "image/jpeg", 7]);
+  const no = (async (url: string | URL) => (String(url).includes("oauth2") ? new Response(JSON.stringify({ access_token: "t" })) : new Response(JSON.stringify({ error: { message: "The authenticated user doesn't have permissions to upload and set custom video thumbnails." } }), { status: 403 }))) as typeof fetch;
+  await assert.rejects(setShortThumbnail(yt, "yt123", new Uint8Array(7), no), /403 to the thumbnail: The authenticated user/);
   const refused = (async () => new Response(JSON.stringify({ error: "invalid_grant", error_description: "Token has been expired or revoked." }), { status: 400 })) as unknown as typeof fetch;
   await assert.rejects(uploadShort(yt, new Uint8Array(1), { title: "t", description: "d" }, at, refused), /invalid_grant, Token has been expired/);
   // A connection that breaks off mid-way: YouTube is asked how much arrived and gets the rest, not a stuck half-file.

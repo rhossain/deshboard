@@ -156,4 +156,47 @@ export async function deleteShort(yt: YouTubeAccess, id: string, fetchImpl: type
   if (!res.ok && res.status !== 404) throw new Error(`YouTube answered ${res.status} to removing the video`);
 }
 
+/** Whether YouTube has finished processing the video: only then does a Short take a thumbnail of its own. */
+export async function shortProcessed(yt: YouTubeAccess, id: string, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const token = await youtubeToken(yt, fetchImpl);
+  const res = await fetchImpl(`https://www.googleapis.com/youtube/v3/videos?part=status,processingDetails&id=${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new Error(`YouTube answered ${res.status} to asking about the video`);
+  const item = ((await res.json()) as { items?: { status?: { uploadStatus?: string }; processingDetails?: { processingStatus?: string } }[] }).items?.[0];
+  return item?.processingDetails?.processingStatus === "succeeded" || item?.status?.uploadStatus === "processed";
+}
+
+/**
+ * The Short's own thumbnail (thumbnails.set, which takes Shorts since 2026; a JPEG, 9:16). Without one YouTube picks
+ * a frame itself, a different kind every time: a story, the closer, a scene change's flat colour.
+ */
+export async function setShortThumbnail(yt: YouTubeAccess, id: string, image: Uint8Array, fetchImpl: typeof fetch = fetch): Promise<void> {
+  const token = await youtubeToken(yt, fetchImpl);
+  const res = await fetchImpl(`https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(id)}&uploadType=media`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "image/jpeg" },
+    body: image.buffer.slice(image.byteOffset, image.byteOffset + image.byteLength) as ArrayBuffer,
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!res.ok) {
+    const why = ((await res.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message;
+    throw new Error(`YouTube answered ${res.status} to the thumbnail${why ? `: ${why}` : ""}`);
+  }
+}
+
+/**
+ * The thumbnail once the video is processed: asked for up to `tries` times, `waitMs` apart. "set", or "pending" when
+ * YouTube was still processing at the end (the timed run tries again). Throws when YouTube refuses the thumbnail.
+ */
+export async function thumbnailWhenReady(yt: YouTubeAccess, id: string, image: Uint8Array, opts: { tries?: number; waitMs?: number } = {}, fetchImpl: typeof fetch = fetch, pause = sleep): Promise<"set" | "pending"> {
+  const tries = opts.tries ?? 12;
+  for (let i = 0; i < tries; i++) {
+    if (await shortProcessed(yt, id, fetchImpl)) {
+      await setShortThumbnail(yt, id, image, fetchImpl);
+      return "set";
+    }
+    if (i < tries - 1) await pause(opts.waitMs ?? 10_000);
+  }
+  return "pending";
+}
+
 export const shortLink = (id: string) => `https://www.youtube.com/shorts/${id}`;

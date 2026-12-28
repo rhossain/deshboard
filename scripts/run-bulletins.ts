@@ -30,7 +30,7 @@ import { graphFromEnv } from "../src/lib/facebook-graph";
 import { deleteVideo, publishStory, publishVideo, setThumbnail, videoLink, videoState } from "../src/lib/facebook-reels";
 import { CLIP_DELAY_MS, channelStep, channelSwitches, clipOnYoutube, clipStep, clipStoryIndex, clipSwitches, youtubeStep } from "../src/lib/bulletin-channels";
 import { statsDue, statsLine, takeSnapshot } from "../src/lib/bulletin-stats";
-import { deleteShort, shortLink, uploadShort, youtubeFromEnv } from "../src/lib/youtube-upload";
+import { deleteShort, setShortThumbnail, shortLink, shortProcessed, thumbnailWhenReady, uploadShort, type YouTubeAccess, youtubeFromEnv } from "../src/lib/youtube-upload";
 import { bulletinSlug } from "../src/lib/bulletin-site";
 import { containerState, prepareReel, publishReel } from "../src/lib/instagram-graph";
 import type { GraphAccess } from "../src/lib/facebook-graph";
@@ -268,6 +268,21 @@ async function plan(db: Db): Promise<void> {
         }
       }
       if (b.channels.clip) touched = (await clipRun(db, b, fb, now)) || touched;
+      // Thumbnails YouTube wasn't ready for when the videos were made.
+      const ytAccess = youtubeFromEnv(env);
+      const fresh0 = ytAccess ? await getBulletin(db, b.id) : null;
+      if (ytAccess && fresh0) {
+        const own = fresh0.channels.youtube;
+        if (own?.thumb === "pending" && own.id && fresh0.channels.media?.cover) {
+          const thumb = await retryThumb(ytAccess, own.id, fresh0.channels.media.cover);
+          if (thumb !== "pending") await setChannel(db, b.id, "youtube", { ...own, thumb });
+        }
+        const clip = fresh0.channels.clip;
+        if (clip?.youtube?.thumb === "pending" && clip.youtube.id && clip.cover) {
+          const thumb = await retryThumb(ytAccess, clip.youtube.id, clip.cover);
+          if (thumb !== "pending") await setChannel(db, b.id, "clip", { ...clip, youtube: { ...clip.youtube, thumb } });
+        }
+      }
       if (touched) {
         const fresh = await getBulletin(db, b.id);
         if (fresh) await syncBulletinTelegram(db, fresh, tg, review);
@@ -339,6 +354,33 @@ async function storeMedia(id: string, dir: string, video: string, storyCount: nu
 }
 
 /**
+ * A Short's own thumbnail, from a file: "set", "pending" when YouTube is still processing after two minutes (the
+ * timed run tries again, from the copy in R2), or null when it can't be set (said, and the Short keeps YouTube's frame).
+ */
+async function shortThumb(yt: YouTubeAccess, id: string, file: string): Promise<"set" | "pending" | null> {
+  try {
+    return await thumbnailWhenReady(yt, id, readFileSync(file));
+  } catch (e) {
+    say(`- YouTube: the thumbnail couldn't be set (${(e as Error).message})`);
+    return null;
+  }
+}
+
+/** A thumbnail still to set (shortThumb's "pending"), tried again from its copy in R2: what `thumb` is now. */
+async function retryThumb(yt: YouTubeAccess, id: string, imageUrl: string): Promise<"set" | "pending" | undefined> {
+  try {
+    if (!(await shortProcessed(yt, id))) return "pending";
+    const res = await fetch(imageUrl, { signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) throw new Error(`the image answered ${res.status}`);
+    await setShortThumbnail(yt, id, new Uint8Array(await res.arrayBuffer()));
+    return "set";
+  } catch (e) {
+    say(`- YouTube: a thumbnail couldn't be set (${(e as Error).message})`);
+    return undefined;
+  }
+}
+
+/**
  * The other destinations, once the Reel is on the Page: the story waits for the bulletin's time (the timed run posts
  * it), Instagram's container is made now so Instagram has the video processed by then. Each as its switch says
  * (bulletin-channels.ts); without the kept files, neither can go. The bulletin as it now stands.
@@ -386,8 +428,10 @@ async function prepareChannels(db: Db, id: string, fb: GraphAccess, caption: str
       }
       const video = readFileSync(file);
       const out = await uploadShort(yt, video, { ...text, at });
-      b = await setChannel(db, id, "youtube", { state: out.scheduled ? "waiting" : "posted", id: out.id, link: shortLink(out.id), ...(out.scheduled ? {} : { at: new Date().toISOString() }) });
-      say(`- YouTube: uploaded as a Short${leadFirst ? ", the first story first" : ""}, ${out.scheduled ? "scheduled for its time" : "public now"}`);
+      // Its thumbnail is the bulletin's cover: left to itself, YouTube picks a frame, a different kind every time.
+      const thumb = await shortThumb(yt, out.id, path.join(dir, "bulletin.cover.jpg"));
+      b = await setChannel(db, id, "youtube", { state: out.scheduled ? "waiting" : "posted", id: out.id, link: shortLink(out.id), ...(out.scheduled ? {} : { at: new Date().toISOString() }), ...(thumb ? { thumb } : {}) });
+      say(`- YouTube: uploaded as a Short${leadFirst ? ", the first story first" : ""}, ${out.scheduled ? "scheduled for its time" : "public now"}${thumb === "set" ? ", the cover as its thumbnail" : thumb === "pending" ? "; its thumbnail waits for YouTube to process the video" : ""}`);
     } catch (e) {
       b = await setChannel(db, id, "youtube", { state: "failed", error: (e as Error).message });
       say(`- YouTube: couldn't be uploaded (${(e as Error).message})`);
@@ -467,13 +511,15 @@ async function prepareClip(db: Db, id: string, fb: GraphAccess, dir: string, at:
   const key = new URL(media.video).pathname.replace(/^\//, "").replace(/video\.mp4$/, "clip.mp4");
   const clip: BulletinClip = { story: index, due: new Date(due).toISOString(), video: await putObject(r2, key, bytes, "video/mp4"), duration: seconds };
   const failed = (e: unknown) => ({ state: "failed" as const, error: (e as Error).message });
+  // A settled frame of the story (its headline and graphic): the clip's thumbnail on the Page and on YouTube.
+  const still = path.join(dir, "clip.jpg");
+  makeStill(file, still, Math.min(3, seconds / 2));
+  clip.cover = await putObject(r2, key.replace(/clip\.mp4$/, "clip.jpg"), readFileSync(still), "image/jpeg").catch(() => undefined);
 
-  // The Page: a Reel scheduled for its time, a settled frame of the story as its thumbnail.
+  // The Page: a Reel scheduled for its time.
   try {
     const out = await publishVideo(fb, bytes, { description: text.caption, title: story.headline.slice(0, 250), at: due, seconds, aiMade: true });
     clip.facebook = { state: "waiting", id: out.videoId };
-    const still = path.join(dir, "clip.jpg");
-    makeStill(file, still, Math.min(3, seconds / 2));
     await setThumbnail(fb, out.videoId, readFileSync(still), 2, 10_000).catch(() => null);
   } catch (e) {
     clip.facebook = failed(e);
@@ -495,7 +541,8 @@ async function prepareClip(db: Db, id: string, fb: GraphAccess, dir: string, at:
     if (clipOnYoutube(at, already, sw.youtubeMax)) {
       try {
         const out = await uploadShort(yt, bytes, { title: text.title, description: text.description, tags: text.tags, at: due });
-        clip.youtube = { state: out.scheduled ? "waiting" : "posted", id: out.id, link: shortLink(out.id) };
+        const thumb = await shortThumb(yt, out.id, still);
+        clip.youtube = { state: out.scheduled ? "waiting" : "posted", id: out.id, link: shortLink(out.id), ...(thumb ? { thumb } : {}) };
       } catch (e) {
         clip.youtube = failed(e);
       }

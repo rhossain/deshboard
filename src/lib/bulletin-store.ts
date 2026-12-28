@@ -44,6 +44,8 @@ export interface ChannelState {
   link?: string;
   at?: string;
   error?: string;
+  /** The YouTube Short's own thumbnail: set, or still to set (YouTube was processing the video; the timed run tries again). */
+  thumb?: "set" | "pending";
 }
 
 /**
@@ -58,6 +60,8 @@ export interface BulletinClip {
   /** Its file (R2), and its length in seconds. */
   video: string;
   duration: number;
+  /** A settled frame of the story (R2): its thumbnail. */
+  cover?: string;
   facebook?: ChannelState;
   instagram?: ChannelState;
   youtube?: ChannelState;
