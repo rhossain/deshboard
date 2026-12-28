@@ -207,6 +207,10 @@ The video's first frame is a cover: Bartaboard's name, the bulletin's time and d
 - A story lasts as long as its voice clip plus 0.9 s before and 0.55 s after, and never less than 8.6 s (the graphics need that long).
 - Captions: the clip's longest pauses mark where sentences end; inside a sentence, words share the time by their length. This is close, not exact. When the voice comes from the ElevenLabs API, its own word timings should replace the estimate.
 
+## The closer's spoken line
+
+Since 28 December 2026 the voice says "বার্তাবোর্ড ফলো ও সাবস্ক্রাইব করুন।" over the closer (`CLOSE_LINE` in `bulletin.ts`), on every platform, since one render serves them all; the single stories and the YouTube cut carry it with the closer. It is voiced once (`closeLineClip` in `run-bulletins.ts`) and kept in R2 as `bulletin-audio/close-<hash>.mp3`, the hash made of the line, the voice and the model: later bulletins fetch it, so it costs credits once (about 14), and changing the line, the voice or the model voices it anew. The renderer (`spec.closeAudio`) starts it 0.45 s into the closer with the closer's music at half, plays a clip longer than 3 s a little faster (up to 1.25×) and fades one still too long. Without R2, or when it can't be fetched or voiced, the closer is music only and the report says so.
+
 ## Music
 
 The theme is original and fixed: `assets/bulletin/audio` holds it as stems (intro, a note per headline row, a loop that plays quietly under the voice, a soft hit at each story change, the closer), already at the levels they are mixed at. `scripts/bulletin/make-theme.py` writes them again when the music changes (needs numpy).

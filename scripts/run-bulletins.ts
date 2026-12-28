@@ -18,9 +18,10 @@
  * BULLETIN_VOICE_MODEL, BULLETIN_JOBS, BULLETIN_DIR, SITE.
  */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { BULLETIN_TIMES, bulletinCaption, bulletinShortText, bulletinSpec, clipText, type BulletinStory, bulletinsToDraft, clockBn, draftStory, bulletinSlots } from "../src/lib/bulletin";
+import { BULLETIN_TIMES, CLOSE_LINE, bulletinCaption, bulletinShortText, bulletinSpec, clipText, type BulletinStory, bulletinsToDraft, clockBn, draftStory, bulletinSlots } from "../src/lib/bulletin";
 import { PER_SECTION, pickBulletin, type ToldStory, type UpdateVerdict, updateCandidates } from "../src/lib/bulletin-pick";
 import { bulletinStep, NEVER_FINISHED, REDRAFTS, stillWorthMaking } from "../src/lib/bulletin-queue";
 import { judgeUpdate, SCRIPT_MODEL, writeScript, writeScripts } from "../src/lib/bulletin-script";
@@ -613,6 +614,33 @@ async function clipRun(db: Db, b: Bulletin, fb: GraphAccess, now: number): Promi
   return changed;
 }
 
+/**
+ * The closer's spoken line (CLOSE_LINE), as a clip in `dir`: voiced once and kept in R2 under a name made of the
+ * line, the voice and the model, so every later bulletin fetches it and no credits are spent again; a change to any
+ * of the three voices it anew. Its file's name, or undefined when it can't be had (said; the closer is then music).
+ */
+async function closeLineClip(dir: string, apiKey: string, voiceId: string, model: string): Promise<string | undefined> {
+  const r2 = r2FromEnv(env);
+  if (!r2) return undefined; // nowhere to keep it: voicing it for every bulletin would spend credits each time
+  const name = "close.mp3";
+  const key = `bulletin-audio/close-${createHash("sha1").update(`${CLOSE_LINE}|${voiceId}|${model}`).digest("hex").slice(0, 12)}.mp3`;
+  try {
+    const kept = await fetch(`${r2.publicUrl}/${key}`, { signal: AbortSignal.timeout(20_000) });
+    if (kept.ok) {
+      writeFileSync(path.join(dir, name), new Uint8Array(await kept.arrayBuffer()));
+      return name;
+    }
+    const spoken = await speak(CLOSE_LINE, { apiKey, voiceId, model });
+    writeFileSync(path.join(dir, name), spoken.audio);
+    await putObject(r2, key, spoken.audio, "audio/mpeg");
+    say(`- closer: its line voiced for the first time (${CLOSE_LINE.length} characters) and kept for the bulletins after`);
+    return name;
+  } catch (e) {
+    say(`- closer: no spoken line this time (${(e as Error).message})`);
+    return undefined;
+  }
+}
+
 async function make(db: Db, id: string): Promise<number> {
   const settings = queueSettings(await readSettings(db));
   const review = { lockMinutes: settings.bulletinLockMinutes, policy: settings.bulletinPolicy, trial: MODE !== "on" };
@@ -676,7 +704,8 @@ async function make(db: Db, id: string): Promise<number> {
 
     const spec = path.join(dir, "spec.json");
     const video = path.join(dir, "bulletin.mp4");
-    writeFileSync(spec, JSON.stringify(bulletinSpec(at, stories, { times: settings.bulletinTimes ?? BULLETIN_TIMES, outlets: Number(env.BULLETIN_OUTLETS) || undefined }), null, 2));
+    const closeAudio = await closeLineClip(dir, eleven, voiceId, env.BULLETIN_VOICE_MODEL?.trim() || VOICE_MODEL);
+    writeFileSync(spec, JSON.stringify(bulletinSpec(at, stories, { times: settings.bulletinTimes ?? BULLETIN_TIMES, outlets: Number(env.BULLETIN_OUTLETS) || undefined, closeAudio }), null, 2));
     const render = spawnSync("node", ["scripts/render-bulletin.mjs", spec, "--out", video, "--jobs", env.BULLETIN_JOBS?.trim() || "4"], { stdio: "inherit" });
     if (render.status !== 0) return await fail("The render failed (see the run's log).");
     const bytes = readFileSync(video);

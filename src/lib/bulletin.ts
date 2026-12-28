@@ -124,6 +124,8 @@ export interface BulletinSpec {
   dateLine: string;
   tagline: string;
   nextLine: string;
+  /** The closer's spoken line: a clip beside the spec (CLOSE_LINE in the bulletin's voice). None, and the closer is music only. */
+  closeAudio?: string;
   stories: {
     section: string;
     color: string;
@@ -335,7 +337,10 @@ export function clipText(story: BulletinStory, page?: string): { caption: string
 }
 
 /** The renderer's spec for a bulletin going out at `at`. `outlets`: how many the board reads, for the opener. */
-export function bulletinSpec(at: number, stories: BulletinStory[], options: { times?: string[]; outlets?: number } = {}): BulletinSpec {
+/** What the voice says over the closer, on every platform (one render serves them all): about two seconds. */
+export const CLOSE_LINE = "বার্তাবোর্ড ফলো ও সাবস্ক্রাইব করুন।";
+
+export function bulletinSpec(at: number, stories: BulletinStory[], options: { times?: string[]; outlets?: number; closeAudio?: string } = {}): BulletinSpec {
   const label = (c: Category) => CATEGORIES.find((x) => x.id === c)?.bn ?? "";
   return {
     look: lookAt(at),
@@ -344,6 +349,7 @@ export function bulletinSpec(at: number, stories: BulletinStory[], options: { ti
     dateLine: dateLineBn(at),
     tagline: options.outlets ? `${bn(options.outlets)}টি সংবাদমাধ্যম · এক বোর্ডে` : "বাংলাদেশের খবর · এক বোর্ডে",
     nextLine: nextLineBn(at, options.times),
+    ...(options.closeAudio ? { closeAudio: options.closeAudio } : {}),
     stories: stories.map((s) => ({
       section: label(s.section),
       color: SECTION_COLORS[s.section],

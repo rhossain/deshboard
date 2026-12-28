@@ -137,6 +137,12 @@ if (!Array.isArray(spec.stories) || spec.stories.length < 1 || spec.stories.leng
   throw new Error("a bulletin needs 1 to 6 stories");
 }
 const specDir = path.dirname(path.resolve(specPath));
+// The closer's spoken line (spec.closeAudio, a clip beside the spec): starts this far into the closer and must end
+// before it does, so a clip that runs long is played a little faster, and one still too long is faded out.
+const CLOSE_VOICE_AT = 0.45;
+const CLOSE_VOICE_MAX = 3.0;
+const closeVoice = spec.closeAudio ? path.resolve(specDir, spec.closeAudio) : null;
+if (closeVoice && !fs.existsSync(closeVoice)) throw new Error(`closer's voice clip not found: ${closeVoice}`);
 const voices = [];
 for (const story of spec.stories) {
   for (const key of ["section", "color", "headline", "source", "script"]) {
@@ -266,7 +272,13 @@ try {
     const bedLen = closeAt - OPEN_RUN;
     place(A("bed"), OPEN_RUN, `atrim=0:${bedLen.toFixed(3)},afade=t=in:d=0.5,afade=t=out:st=${(bedLen - 0.4).toFixed(3)}:d=0.4,`, ["-stream_loop", "-1"]);
     storyStarts.forEach((at) => place(A("hit"), at - 0.5));
-    place(A("closer"), closeAt);
+    // Under a spoken line the closer's music is turned down, as the bed is under a story's voice.
+    place(A("closer"), closeAt, closeVoice ? "volume=0.5," : "");
+    if (closeVoice) {
+      const length = probe(closeVoice).dur || CLOSE_VOICE_MAX;
+      const tempo = Math.min(1.25, Math.max(1, length / CLOSE_VOICE_MAX));
+      place(closeVoice, closeAt + CLOSE_VOICE_AT, `${tempo > 1.01 ? `atempo=${tempo.toFixed(3)},` : ""}atrim=0:${CLOSE_VOICE_MAX},afade=t=out:st=${(CLOSE_VOICE_MAX - 0.15).toFixed(2)}:d=0.15,`);
+    }
     voices.forEach((file, i) => file && place(file, storyStarts[i] + VOICE_AT));
     const filter = `${chains.join(";")};${mixed.join("")}amix=inputs=${mixed.length}:normalize=0,pan=stereo|c0=c0|c1=c0,alimiter=limit=0.95:level=disabled,apad[a]`;
     fs.mkdirSync(path.dirname(out), { recursive: true });

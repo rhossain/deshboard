@@ -528,6 +528,9 @@ test("YouTube: the channel's sign-in, the Short scheduled for its time and label
   const longHeadline = { ...draftStory(choice()), headline: "দীর্ঘ শিরোনাম <পরীক্ষা> ".repeat(12) };
   const fitted = bulletinShortText(at, [longHeadline]).title;
   assert.ok(fitted.length <= TITLE_MAX && fitted.endsWith("… | বার্তাবোর্ড") && !/[<>]/.test(fitted), fitted);
+  // The closer's spoken line reaches the renderer only when there is a clip of it.
+  assert.equal(bulletinSpec(at, [draftStory(choice())], { closeAudio: "close.mp3" }).closeAudio, "close.mp3");
+  assert.equal("closeAudio" in bulletinSpec(at, [draftStory(choice())]), false);
   assert.match(bulletinShortText(at, []).title, /^বার্তাবোর্ড বুলেটিন · সকাল ১০টা · ৪ ডিসেম্বর$/);
   assert.match(text.description, /^বার্তাবোর্ড বুলেটিন · .*সকাল ১০টা/);
   assert.ok(text.description.includes(draftStory(choice()).headline));
