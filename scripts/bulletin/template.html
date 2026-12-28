@@ -226,7 +226,12 @@ function visual(v,col){
   <div class="team tb" style="left:570px"><div class="bd" style="background:${esc(v.b.color||'#3a4250')}">${esc(v.b.code)}</div><p style="font-size:${fitPx(v.b.name,330,44,24)}px">${esc(v.b.name)}</p></div>
   <div class="facts">${(v.facts||[]).slice(0,3).map(f=>`<div class="fact"><s>${esc(f.k)}</s><b>${esc(f.v)}</b></div>`).join('')}</div>`;
  // points: two or three short facts (also what a story falls back to)
- const items=(v.items||[]).slice(0,3);const top=items.length>=3?150:190,step=items.length>=3?150:180;
+ // A story on its own (a longer telling) has four or five: closer together, in smaller type, each on one line.
+ const items=(v.items||[]).slice(0,5),n=items.length;
+ if(n>3){const step=n===4?118:98,top=n===4?146:132,dot=n===4?66:58;
+  const px=Math.min(...items.map(it=>fitPx(it,848-dot-24,n===4?46:42,26)));
+  return tint('90% 100%')+`<div class="ptitle">${esc(v.title||'মূল তথ্য')}</div>`+items.map((it,i)=>`<div class="pt" style="top:${top+i*step}px;gap:24px;font-size:${px}px;line-height:${dot}px;white-space:nowrap"><i style="background:${col};width:${dot}px;height:${dot}px;font-size:${Math.round(dot*.54)}px;line-height:${dot-4}px">${bn(i+1)}</i><span>${esc(it)}</span></div>`).join('')}
+ const top=n>=3?150:190,step=n>=3?150:180;
  return tint('90% 100%')+`<div class="ptitle">${esc(v.title||'মূল তথ্য')}</div>`+items.map((it,i)=>`<div class="pt" style="top:${top+i*step}px"><i style="background:${col}">${bn(i+1)}</i><span>${esc(it)}</span></div>`).join('');
 }
 function drawVisual(o,t){
@@ -250,7 +255,9 @@ function drawVisual(o,t){
   c.querySelectorAll('.fact').forEach((f,i)=>{const q=p(t,2.4+i*.9,.5);st(f,cl(q*2),`translateY(${(1-eo(q))*50}px) scale(${.85+.15*back(q)})`);f.style.borderColor=q>0&&p(t,2.4+i*.9,1.2)<1?col:V('line2')});
  }else{
   rise($('.ptitle',c),eo(p(t,.8,.5)),30);
-  c.querySelectorAll('.pt').forEach((r,i)=>{const q=eo(p(t,1.1+i*.7,.6));st(r,q,`translateX(${(1-q)*120}px)`);const n=p(t,1.2+i*.7,.45);$('i',r).style.transform=`scale(${n?back(n):0})`});
+  // Three come in quickly; four or five are spread over the telling, each as the voice reaches it.
+  const pts=c.querySelectorAll('.pt'),gap=pts.length>3?Math.max(.7,(o.s.dur-5)/pts.length):.7;
+  pts.forEach((r,i)=>{const q=eo(p(t,1.1+i*gap,.6));st(r,q,`translateX(${(1-q)*120}px)`);const n=p(t,1.2+i*gap,.45);$('i',r).style.transform=`scale(${n?back(n):0})`});
  }
 }
 let open,run,close,storyEls;
@@ -356,7 +363,7 @@ function build(){
    if(b.length<4&&capWidth([...b,...l])<=CAP_MAX){chunks.pop();b.push(...l)}}
   const sizes=chunks.map(c=>{const w=capWidth(c);return w>CAP_MAX?Math.floor(CAP_PX*CAP_MAX/w):CAP_PX});
   const w=wrap(s.headline),lh=Math.round(w.px*1.4);
-  const el=mk(`<div class="meta"><div class="num" style="color:${tc(s.color)}">${bn(String(i+1).padStart(2,'0'))}<small> / ${bn(String(n).padStart(2,'0'))}</small></div><div class="pill" style="background:${s.color}">${esc(sectionOf(s))}</div></div>
+  const el=mk(`<div class="meta"><div class="num" style="color:${tc(s.color)}${n===1?';display:none':''}">${bn(String(i+1).padStart(2,'0'))}<small> / ${bn(String(n).padStart(2,'0'))}</small></div><div class="pill" style="background:${s.color}">${esc(sectionOf(s))}</div></div>
    <div class="card">${visual(s.visual,s.color)}</div>
    <div class="hl" data-text="${esc(s.headline)}" style="top:${HL_TOP}px;font-size:${w.px}px;line-height:${lh}px">${w.lines.map(l=>`<div style="height:${lh}px"><span>${esc(l)}</span></div>`).join('')}</div>
    ${srcLine(s,HL_TOP+w.lines.length*lh+26)}

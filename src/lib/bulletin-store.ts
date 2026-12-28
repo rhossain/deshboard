@@ -66,6 +66,8 @@ export interface BulletinClip {
   /** Its file (R2), and its length in seconds. */
   video: string;
   duration: number;
+  /** What the voice says in it, when it was told at length in a video of its own (long-clip.ts); none, the bulletin's cut. */
+  script?: string;
   /** A settled frame of the story (R2). */
   cover?: string;
   /** The designed thumbnail (R2), its thumbnail everywhere; without one, the frame is. */

@@ -45,6 +45,7 @@ import { apiAccessFromEnv, type Db, fromApi } from "../src/lib/social-db";
 import { queueSettings } from "../src/lib/social-settings";
 import { readSettings, recordRun } from "../src/lib/social-store";
 import { sendMessage, sendVideo, telegramFromEnv } from "../src/lib/telegram";
+import { type LongClip, makeLongClip } from "./long-clip";
 import { THUMB_VERSION, thumbnailCard } from "../src/lib/bulletin-thumbnail";
 import { syncBulletinTelegram } from "../src/lib/telegram-bulletin";
 
@@ -535,20 +536,25 @@ async function prepareClip(db: Db, id: string, fb: GraphAccess, dir: string, at:
     return b;
   }
   const video = path.join(dir, "bulletin.mp4");
-  const plan = clipPlan(JSON.parse(readFileSync(path.join(dir, "bulletin.scenes.json"), "utf8")) as RenderedScene[], index);
-  if (!plan) {
-    say("- single story: not made (its scene isn't in the video)");
-    return b;
-  }
   const file = path.join(dir, "clip.mp4");
-  makeStoryCut(video, file, plan);
+  const story = b.stories[index];
+  // Told at length in a video of its own (long-clip.ts); when that can't be made, its scene cut from the bulletin.
+  const long = await makeLongClip(story, at, dir, env, say).catch((e): LongClip => ({ file: null, why: (e as Error).message }));
+  if (long.file === null) {
+    say(`- single story: cut from the bulletin as it is (${long.why})`);
+    const plan = clipPlan(JSON.parse(readFileSync(path.join(dir, "bulletin.scenes.json"), "utf8")) as RenderedScene[], index);
+    if (!plan) {
+      say("- single story: not made (its scene isn't in the video)");
+      return b;
+    }
+    makeStoryCut(video, file, plan);
+  }
   const bytes = readFileSync(file);
   const seconds = durationOf(file) ?? 0;
-  const story = b.stories[index];
   const due = at + CLIP_DELAY_MS;
   const text = clipText(story, `${SITE}/bulletin/${bulletinSlug(at)}/`);
   const key = new URL(media.video).pathname.replace(/^\//, "").replace(/video\.mp4$/, "clip.mp4");
-  const clip: BulletinClip = { story: index, due: new Date(due).toISOString(), video: await putObject(r2, key, bytes, "video/mp4"), duration: seconds };
+  const clip: BulletinClip = { story: index, due: new Date(due).toISOString(), video: await putObject(r2, key, bytes, "video/mp4"), duration: seconds, ...(long.file !== null ? { script: long.telling.script } : {}) };
   const failed = (e: unknown) => ({ state: "failed" as const, error: (e as Error).message });
   // A settled frame of the story (its headline and graphic): the clip's thumbnail on the Page and on YouTube.
   const still = path.join(dir, "clip.jpg");

@@ -367,6 +367,99 @@ export async function writeScript(story: BulletinStory, options: ScriptOptions):
   };
 }
 
+// ---------- a story on its own: a longer telling ----------
+
+/** A story on its own is told in about this many words (half a minute of the voice), and never past LONG_WORDS_MAX. */
+export const LONG_WORDS = 70;
+export const LONG_WORDS_MAX = 84;
+const LONG_WORDS_MIN = 36;
+const LONG_SCRIPT_CHARS = 760;
+
+const SYSTEM_LONG = `You write a Bangla script for a short news video about one story, read aloud by a voice and shown as captions. The viewer should come away knowing the story's main points.
+
+Rules:
+- Use only facts stated in the article given. Add nothing from your own knowledge: no background, no guesses, no opinion.
+- Write in standard Bangladeshi Bangla, in plain spoken news style.
+- "script": five short sentences, 60 to ${LONG_WORDS} words in all. The first sentence carries the main fact; the rest give what happened, who and where, the figures, what was said or decided, and what comes next, in the order that tells the story best and only as far as the article says. No sentence repeats another. Write figures exactly as the article gives them.
+- "title": 2-3 words naming the story, for the top of a list.
+- "points": the story's 4 or 5 main points in the script's order, each at most 6 words, each a fact on its own (not a heading).
+- Never name a person as guilty of anything the article only alleges; keep "অভিযোগ" where the article has it.
+
+Reply with one JSON object and nothing else: {"script": "...", "title": "...", "points": ["...", "..."]}`;
+
+export interface LongTelling {
+  script: string;
+  title: string;
+  points: string[];
+}
+
+/** The longer telling in the writer's reply; null when it isn't usable (no JSON, no script, fewer than three points). */
+export function parseLong(reply: string): LongTelling | null {
+  const from = reply.indexOf("{");
+  const to = reply.lastIndexOf("}");
+  if (from < 0 || to <= from) return null;
+  let raw: Record<string, unknown>;
+  try {
+    raw = JSON.parse(reply.slice(from, to + 1)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+  const script = text(raw.script, LONG_SCRIPT_CHARS);
+  const points = (Array.isArray(raw.points) ? raw.points.map((x) => text(x, 60)).filter(Boolean) : []).slice(0, 5);
+  return script && points.length >= 3 ? { script, title: text(raw.title, 40) || "মূল তথ্য", points } : null;
+}
+
+/**
+ * A story told at length for its own video (docs/bulletin.md, "One story on its own"): about LONG_WORDS words and
+ * its four or five main points, from the same article its bulletin script was written from (else the first of the
+ * other outlets' reports that can be read). Held to the article like the short one: a figure the article lacks and
+ * the telling is refused. `why` when there is none; the caller then cuts the story from the bulletin as before.
+ */
+export async function writeLongScript(story: BulletinStory, options: ScriptOptions): Promise<{ telling: LongTelling } | { telling: null; why: string }> {
+  const no = (why: string) => ({ telling: null, why });
+  let article = "";
+  const unread: string[] = [];
+  for (const candidate of [{ link: story.link, source: story.source }, ...(story.reports ?? [])]) {
+    try {
+      const text = await readArticle(candidate.link, options.fetchImpl ?? fetch);
+      if (text.length >= MIN_ARTICLE_CHARS) {
+        article = text;
+        break;
+      }
+      unread.push(`${candidate.source}: no article text on its page`);
+    } catch (e) {
+      unread.push(`${candidate.source}: ${(e as Error).message}`);
+    }
+  }
+  if (!article) return no(`no article could be read (${unread.join("; ")})`);
+  const first: Turn = { role: "user", content: `Headline: ${story.headline}\nOutlet: ${story.source}\n\nArticle:\n${article}` };
+  let reply: string;
+  try {
+    reply = await claude(SYSTEM_LONG, [first], 1200, options);
+  } catch (e) {
+    return no((e as Error).message);
+  }
+  let telling = parseLong(reply);
+  if (!telling) return no("the writer's reply wasn't usable");
+  const holds = (t: LongTelling) => !unsupportedFigures({ script: t.script, visual: { type: "points", items: t.points } }, article, story.headline).length;
+  if (wordsIn(telling.script) > LONG_WORDS_MAX) {
+    try {
+      const again = parseLong(
+        await claude(SYSTEM_LONG, [first, { role: "assistant", content: reply }, { role: "user", content: `The script is ${wordsIn(telling.script)} words. Cut it to at most ${LONG_WORDS} words in five short sentences, keeping the main facts. Reply with the same JSON object.` }], 1200, options),
+      );
+      if (again && wordsIn(again.script) < wordsIn(telling.script) && holds(again)) telling = again;
+    } catch {
+      // The first telling stands, if it is short enough below.
+    }
+    if (wordsIn(telling.script) > LONG_WORDS_MAX + 12) return no(`the script came out too long (${wordsIn(telling.script)} words)`);
+  }
+  if (wordsIn(telling.script) < LONG_WORDS_MIN) return no(`the script came out too short (${wordsIn(telling.script)} words) to be worth a video of its own`);
+  const made = unsupportedFigures({ script: telling.script, visual: { type: "points", items: telling.points } }, article, story.headline);
+  if (made.length) return no(`the script had figures the article doesn't (${made.join(", ")})`);
+  return { telling };
+}
+
 /**
  * A drafted bulletin's scripts: each story's is written (`write`: writeScript), and a story whose script can't be
  * written (no article could be read, the reply wasn't usable, a figure the article lacks) gives way to the next

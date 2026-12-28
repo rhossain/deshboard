@@ -2,6 +2,7 @@
  * Video bulletins' rules (src/lib/bulletin.ts) and their table (migrations/0005_bulletin.sql): npm run test:bulletin.
  * The table is checked on Node's built-in SQLite (Node 22.5 or later); that part is skipped, with a note, before that.
  */
+import { parseLong } from "../src/lib/bulletin-script";
 import { thumbnailCard } from "../src/lib/bulletin-thumbnail";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -529,6 +530,17 @@ test("YouTube: the channel's sign-in, the Short scheduled for its time and label
   const longHeadline = { ...draftStory(choice()), headline: "দীর্ঘ শিরোনাম <পরীক্ষা> ".repeat(12) };
   const fitted = bulletinShortText(at, [longHeadline]).title;
   assert.ok(fitted.length <= TITLE_MAX && fitted.endsWith("… | বার্তাবোর্ড") && !/[<>]/.test(fitted), fitted);
+  // A story told at length: its script and four or five points; a reply without them isn't usable.
+  {
+    const long = parseLong('Here: {"script":"এক। দুই। তিন।","title":"আদেশ","points":["ক","খ","গ","ঘ","ঙ","চ"]}')!;
+    assert.equal(long.script, "এক। দুই। তিন।");
+    assert.equal(long.title, "আদেশ");
+    assert.equal(long.points.length, 5);
+    assert.equal(parseLong('{"script":"এক।","points":["ক","খ"]}'), null);
+    assert.equal(parseLong('{"points":["ক","খ","গ"]}'), null);
+    assert.equal(parseLong("no json"), null);
+    assert.equal(parseLong('{"script":"এক।","points":["ক","খ","গ"]}')!.title, "মূল তথ্য");
+  }
   // A Short's thumbnail: the bulletin's own says its time and first headline, a story's its section and headline.
   {
     const two = [draftStory(choice()), { ...draftStory(choice()), headline: "দ্বিতীয় খবর" }];
