@@ -90,10 +90,23 @@ export function channelLine(name: ChannelName, c: ChannelState | undefined): str
 
 /** The clip goes out this long after its bulletin: the day's videos spread out, and never two at one minute. */
 export const CLIP_DELAY_MS = 90 * 60_000;
-/** YouTube takes this many clips a day at most: its spam policy is against many like videos from one channel. */
-export const CLIP_YOUTUBE_PER_DAY = 2;
-/** From this hour (Dhaka), a bulletin's clip may go to YouTube: the evening's and the night's, when most watch. */
-export const CLIP_YOUTUBE_FROM_HOUR = 17;
+/**
+ * YouTube takes this many clips a day at most: one after each of the day's four bulletins. With the two bulletins it
+ * also takes (bulletinOnYoutube) that is six videos a day, the most its spam policy (many like videos from one
+ * channel) is trusted with.
+ */
+export const CLIP_YOUTUBE_PER_DAY = 4;
+/**
+ * From this hour (Dhaka), a bulletin itself goes to YouTube: the evening's and the night's. In the Shorts' first
+ * week a story on its own was watched some 25 times as much as a whole bulletin (median 172 views against 7), so
+ * the morning's and the afternoon's now send only their story.
+ */
+export const BULLETIN_YOUTUBE_FROM_HOUR = 17;
+
+/** Whether the bulletin itself goes to YouTube: one of the table's from 17:00, and any made by hand. */
+export function bulletinOnYoutube(at: number, kind: string): boolean {
+  return kind !== "slot" || new Date(at + 6 * 3600_000).getUTCHours() >= BULLETIN_YOUTUBE_FROM_HOUR;
+}
 
 const CLIP_LABEL: Record<ClipDestination, string> = { facebook: "Facebook Reel", instagram: "Instagram Reel", youtube: "YouTube Short" };
 
@@ -107,17 +120,32 @@ export function clipSwitches(env: Record<string, string | undefined>): { on: boo
   return { on: (env.BULLETIN_CLIPS ?? "").trim().toLowerCase() !== "off", youtubeMax: set ? n : CLIP_YOUTUBE_PER_DAY };
 }
 
-/**
- * Which story is the clip: the second. The first already opens the bulletin's own YouTube Short and leads its cover,
- * and the same story twice an hour and a half apart is what the platforms call repetitive. None with one story.
- */
-export const clipStoryIndex = (stories: unknown[]): number | null => (stories.length >= 2 ? 1 : null);
+const INCIDENT = /বিস্ফোরণ|আগুন|অগ্নিকাণ্ড|নিহত|আহত|মৃত্যু|মরদেহ|লাশ|গ্রেপ্তার|আটক|রিমান্ড|পরোয়ানা|উদ্ধার|দুর্ঘটনা|সংঘর্ষ|হামলা|অবতরণ|ভূমিকম্প|ডাকাতি|ছিনতাই|ধস/;
+const DAILY_LIFE = /ভাড়া|দাম|মূল্য|ছুটি|সেবা|ব্যাংক|বিদ্যুৎ|গ্যাস|পানি|ভর্তি|পরীক্ষা|ফল প্রকাশ|বেতন|ভাতা|সুদ|টাকা|ডলার|সোনা|স্বর্ণ|যানজট|ট্রেন|বাস চলাচল|ফ্লাইট|আবহাওয়া|শীত|বৃষ্টি|টিকা/;
+const ROUTINE = /সফর|পরিদর্শন|বৈঠক|সাক্ষাৎ|উদ্বোধন|শ্রদ্ধা|আহ্বান|মোতায়েন|তফসিল|শুভেচ্ছা|শোক|বাণী|সমাবর্তন|স্মরণসভা/;
+const CLIP_SECTIONS: Record<string, number> = { entertainment: 1, sports: 1, crime: 1 };
 
-/** Whether the clip of a bulletin going out at `at` goes to YouTube too: an evening or night one, under the day's cap. */
-export function clipOnYoutube(at: number, alreadyToday: number, max = CLIP_YOUTUBE_PER_DAY): boolean {
-  const hour = new Date(at + 6 * 3600_000).getUTCHours();
-  return hour >= CLIP_YOUTUBE_FROM_HOUR && alreadyToday < max;
+/** How well a story suits going out on its own, by its headline and section (clipStoryIndex). */
+export function clipScore(story: { headline: string; section?: string }): number {
+  const h = story.headline;
+  return (INCIDENT.test(h) ? 2 : 0) + (DAILY_LIFE.test(h) ? 2 : 0) + (CLIP_SECTIONS[story.section ?? ""] ?? 0) - (ROUTINE.test(h) ? 2 : 0);
 }
+
+/**
+ * Which story is the clip. Never the first: it leads the bulletin's cover and opens its YouTube Short, and the same
+ * story twice an hour and a half apart is what the platforms call repetitive. Of the others, the one that suits best
+ * (clipScore): in the Shorts' first week, incidents, news that touches daily life and well-known names were watched
+ * most, visits and statements least. The earlier story on a tie, as the bulletin ranks them. None with one story.
+ */
+export function clipStoryIndex(stories: { headline: string; section?: string }[]): number | null {
+  if (stories.length < 2) return null;
+  let best = 1;
+  for (let i = 2; i < stories.length; i++) if (clipScore(stories[i]) > clipScore(stories[best])) best = i;
+  return best;
+}
+
+/** Whether a bulletin's clip goes to YouTube too: while the day has taken fewer than its cap. */
+export const clipOnYoutube = (alreadyToday: number, max = CLIP_YOUTUBE_PER_DAY): boolean => alreadyToday < max;
 
 export type ClipStep = "wait" | "due" | "late" | "stop" | "none";
 

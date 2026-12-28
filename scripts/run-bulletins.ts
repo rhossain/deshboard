@@ -28,7 +28,7 @@ import { type Bulletin, type BulletinClip, type BulletinMedia, bulletinForSlot, 
 import { findVoice, speak, VOICE_MODEL, VOICE_NAME, lowCreditsWarning, voiceCredits } from "../src/lib/elevenlabs";
 import { graphFromEnv } from "../src/lib/facebook-graph";
 import { deleteVideo, publishStory, publishVideo, setThumbnail, videoLink, videoState } from "../src/lib/facebook-reels";
-import { CLIP_DELAY_MS, channelStep, channelSwitches, clipOnYoutube, clipStep, clipStoryIndex, clipSwitches, youtubeStep } from "../src/lib/bulletin-channels";
+import { CLIP_DELAY_MS, bulletinOnYoutube, channelStep, channelSwitches, clipOnYoutube, clipStep, clipStoryIndex, clipSwitches, youtubeStep } from "../src/lib/bulletin-channels";
 import { statsDue, statsLine, takeSnapshot } from "../src/lib/bulletin-stats";
 import { deleteShort, setShortThumbnail, shortLink, shortProcessed, thumbnailWhenReady, uploadShort, type YouTubeAccess, youtubeFromEnv } from "../src/lib/youtube-upload";
 import { bulletinSlug } from "../src/lib/bulletin-site";
@@ -406,7 +406,11 @@ async function prepareChannels(db: Db, id: string, fb: GraphAccess, caption: str
   // YouTube: uploaded now, scheduled for the bulletin's time (YouTube publishes it itself).
   const yt = youtubeFromEnv(env);
   if (!sw.youtube) b = await setChannel(db, id, "youtube", { state: "off" });
-  else if (!yt) b = await setChannel(db, id, "youtube", { state: "failed", error: "YT_CLIENT_ID, YT_CLIENT_SECRET or YT_REFRESH_TOKEN isn't set" });
+  else if (!bulletinOnYoutube(Date.parse(b.scheduledAt), b.kind)) {
+    // The morning's and the afternoon's send only their story to YouTube (bulletin-channels.ts).
+    b = await setChannel(db, id, "youtube", { state: "off" });
+    say("- YouTube: the bulletin itself isn't sent at this hour, only its story on its own");
+  } else if (!yt) b = await setChannel(db, id, "youtube", { state: "failed", error: "YT_CLIENT_ID, YT_CLIENT_SECRET or YT_REFRESH_TOKEN isn't set" });
   else {
     try {
       const at = Date.parse(b.scheduledAt);
@@ -532,13 +536,13 @@ async function prepareClip(db: Db, id: string, fb: GraphAccess, dir: string, at:
       clip.instagram = failed(e);
     }
   }
-  // YouTube: evening and night bulletins only, two a day at most (bulletin-channels.ts clipOnYoutube).
+  // YouTube: one after each bulletin, four a day at most (bulletin-channels.ts clipOnYoutube).
   const yt = youtubeFromEnv(env);
   if (channelSwitches(env).youtube && yt) {
     const day = Math.floor((at + 6 * 3600_000) / 86_400_000) * 86_400_000 - 6 * 3600_000;
     const today = await listBulletins(db, { from: new Date(day).toISOString(), to: new Date(day + 86_400_000).toISOString(), limit: 40 });
     const already = today.filter((x) => x.id !== id && (x.channels.clip?.youtube?.state === "waiting" || x.channels.clip?.youtube?.state === "posted")).length;
-    if (clipOnYoutube(at, already, sw.youtubeMax)) {
+    if (clipOnYoutube(already, sw.youtubeMax)) {
       try {
         const out = await uploadShort(yt, bytes, { title: text.title, description: text.description, tags: text.tags, at: due });
         const thumb = await shortThumb(yt, out.id, still);

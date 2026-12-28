@@ -60,7 +60,7 @@ import type { NewsItem } from "../src/lib/types";
 import { clipPlan, leadFirstPlan, type RenderedScene, STORY_MAX_SECONDS, storiesKept, storyCutPlan } from "../src/lib/bulletin-media";
 import { bulletinSlug, bulletinsFile, siteBulletin } from "../src/lib/bulletin-site";
 import { putObject, r2FromEnv } from "../src/lib/r2";
-import { CHANNEL_LATE_MS, CLIP_DELAY_MS, channelLine, channelStep, channelSwitches, clipOnYoutube, clipStep, clipStoryIndex, clipSwitches, destinationLines, youtubeStep } from "../src/lib/bulletin-channels";
+import { CHANNEL_LATE_MS, CLIP_DELAY_MS, channelLine, channelStep, channelSwitches, bulletinOnYoutube, clipOnYoutube, clipScore, clipStep, clipStoryIndex, clipSwitches, destinationLines, youtubeStep } from "../src/lib/bulletin-channels";
 import { containerState, prepareReel, publishReel } from "../src/lib/instagram-graph";
 import { deleteShort, setShortThumbnail, shortLink, thumbnailWhenReady, TITLE_MAX, uploadShort, youtubeFromEnv } from "../src/lib/youtube-upload";
 import { instagramNumbers, reelNumbers, slotSummary, statsDue, statsLine, takeSnapshot, totalViews, webPlays, youtubeNumbers } from "../src/lib/bulletin-stats";
@@ -1394,16 +1394,24 @@ async function table() {
 
   await test("one story on its own: which story, where, when, and what a stop does", async () => {
     const at = Date.parse("2026-11-15T12:00:00.000Z"); // 18:00 Dhaka
-    assert.equal(clipStoryIndex([1, 2, 3]), 1);
-    assert.equal(clipStoryIndex([1]), null);
-    // YouTube: evening and night bulletins, two a day at most.
-    assert.equal(clipOnYoutube(at, 0), true);
-    assert.equal(clipOnYoutube(at, 2), false);
-    assert.equal(clipOnYoutube(Date.parse("2026-11-15T07:00:00.000Z"), 0), false); // 13:00 Dhaka
-    assert.equal(clipOnYoutube(Date.parse("2026-11-15T16:00:00.000Z"), 1), true); // 22:00 Dhaka
-    assert.deepEqual(clipSwitches({}), { on: true, youtubeMax: 2 });
+    // Which story: never the first; of the others the one that suits best, the earlier on a tie.
+    const h = (headline: string, section = "national") => ({ headline, section });
+    assert.equal(clipStoryIndex([h("ক"), h("খ"), h("গ")]), 1);
+    assert.equal(clipStoryIndex([h("ক")]), null);
+    assert.equal(clipStoryIndex([h("মতিঝিলে ককটেল বিস্ফোরণ, আটক ৪"), h("একদিনের সফরে চট্টগ্রামে রাষ্ট্রপতি"), h("ঢাকায় ই-রিকশার ভাড়া নির্ধারণ"), h("নতুন ছবি", "entertainment")]), 2);
+    assert.equal(clipStoryIndex([h("ক"), h("প্রধানমন্ত্রীর সঙ্গে বৈঠক"), h("নতুন ছবির ঘোষণা", "entertainment")]), 2);
+    assert.ok(clipScore(h("বাসে আগুন, নিহত ৪")) > clipScore(h("জিয়া স্মৃতি জাদুঘর পরিদর্শন")));
+    // YouTube: a clip after every bulletin, four a day at most; the bulletin itself only from 17:00, or made by hand.
+    assert.equal(clipOnYoutube(0), true);
+    assert.equal(clipOnYoutube(3), true);
+    assert.equal(clipOnYoutube(4), false);
+    assert.equal(clipOnYoutube(1, 1), false);
+    assert.equal(bulletinOnYoutube(at, "slot"), true); // 18:00 Dhaka
+    assert.equal(bulletinOnYoutube(Date.parse("2026-11-15T07:00:00.000Z"), "slot"), false); // 13:00
+    assert.equal(bulletinOnYoutube(Date.parse("2026-11-15T02:00:00.000Z"), "manual"), true); // 08:00, by hand
+    assert.deepEqual(clipSwitches({}), { on: true, youtubeMax: 4 });
     assert.deepEqual(clipSwitches({ BULLETIN_CLIPS: "off", BULLETIN_CLIP_YOUTUBE: "0" }), { on: false, youtubeMax: 0 });
-    assert.deepEqual(clipSwitches({ BULLETIN_CLIP_YOUTUBE: "many" }), { on: true, youtubeMax: 2 });
+    assert.deepEqual(clipSwitches({ BULLETIN_CLIP_YOUTUBE: "many" }), { on: true, youtubeMax: 4 });
     const due = at + CLIP_DELAY_MS;
     const clip = { story: 1, due: new Date(due).toISOString(), video: "c", duration: 18, facebook: { state: "waiting" as const, id: "f1" }, instagram: { state: "waiting" as const, id: "i1" }, youtube: { state: "posted" as const, id: "y1" } };
     const b = { ...(await createBulletin(db, { stories }, "panel:test", now)), scheduledAt: new Date(at).toISOString(), status: "posted" as const, channels: { clip } };
