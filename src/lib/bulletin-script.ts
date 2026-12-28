@@ -291,9 +291,12 @@ async function claude(system: string, messages: Turn[], maxTokens: number, { api
     body: JSON.stringify({ model, max_tokens: maxTokens, system, messages }),
     signal: AbortSignal.timeout(60_000),
   });
-  const body = (await res.json().catch(() => null)) as { content?: { type: string; text?: string }[]; error?: { message?: string } } | null;
+  const body = (await res.json().catch(() => null)) as { content?: { type: string; text?: string }[]; stop_reason?: string; error?: { message?: string } } | null;
   if (!res.ok) throw new Error(`the Claude API answered ${res.status}${body?.error?.message ? `: ${body.error.message}` : ""}`);
-  return (body?.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
+  const text = (body?.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
+  // No text at all: the reply was cut off before any was written, or refused. Said, so the reason is in the log.
+  if (!text.trim()) throw new Error(`the Claude API gave no text (${body?.stop_reason ?? "no stop reason"}; ${(body?.content ?? []).map((c) => c.type).join(", ") || "no content"})`);
+  return text;
 }
 
 /**
@@ -374,6 +377,8 @@ export const LONG_WORDS = 70;
 export const LONG_WORDS_MAX = 84;
 const LONG_WORDS_MIN = 36;
 const LONG_SCRIPT_CHARS = 760;
+// Room for the reply and for whatever the model works out first: Bangla runs to several tokens a word.
+const LONG_TOKENS = 6000;
 
 const SYSTEM_LONG = `You write a Bangla script for a short news video about one story, read aloud by a voice and shown as captions. The viewer should come away knowing the story's main points.
 
@@ -436,7 +441,7 @@ export async function writeLongScript(story: BulletinStory, options: ScriptOptio
   const first: Turn = { role: "user", content: `Headline: ${story.headline}\nOutlet: ${story.source}\n\nArticle:\n${article}` };
   let reply: string;
   try {
-    reply = await claude(SYSTEM_LONG, [first], 1200, options);
+    reply = await claude(SYSTEM_LONG, [first], LONG_TOKENS, options);
   } catch (e) {
     return no((e as Error).message);
   }
@@ -446,7 +451,7 @@ export async function writeLongScript(story: BulletinStory, options: ScriptOptio
   if (wordsIn(telling.script) > LONG_WORDS_MAX) {
     try {
       const again = parseLong(
-        await claude(SYSTEM_LONG, [first, { role: "assistant", content: reply }, { role: "user", content: `The script is ${wordsIn(telling.script)} words. Cut it to at most ${LONG_WORDS} words in five short sentences, keeping the main facts. Reply with the same JSON object.` }], 1200, options),
+        await claude(SYSTEM_LONG, [first, { role: "assistant", content: reply }, { role: "user", content: `The script is ${wordsIn(telling.script)} words. Cut it to at most ${LONG_WORDS} words in five short sentences, keeping the main facts. Reply with the same JSON object.` }], LONG_TOKENS, options),
       );
       if (again && wordsIn(again.script) < wordsIn(telling.script) && holds(again)) telling = again;
     } catch {
