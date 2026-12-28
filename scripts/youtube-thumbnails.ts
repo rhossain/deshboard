@@ -89,10 +89,14 @@ async function facebook(): Promise<void> {
         passed++;
         refusedInARow++;
         say(`- ${label}: couldn't be set (${(e as Error).message})`);
+        // Facebook's hourly limits (the app's, the Page's, the user's): every further call counts against the
+        // Page's own posting, so stop at the first.
+        if (/\(code (4|17|32|613)\)/.test((e as Error).message)) refusedInARow = 99;
       }
+      if (refusedInARow >= 8) break;
     }
     if (refusedInARow >= 8) {
-      say("Stopped: Facebook refused eight in a row.");
+      say(refusedInARow >= 99 ? "Stopped: Facebook's request limit was reached. Run it again in an hour or more for the rest." : "Stopped: Facebook refused eight in a row.");
       break;
     }
   }
