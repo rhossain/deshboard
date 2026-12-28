@@ -441,7 +441,7 @@ export async function writeLongScript(story: BulletinStory, options: ScriptOptio
     return no((e as Error).message);
   }
   let telling = parseLong(reply);
-  if (!telling) return no("the writer's reply wasn't usable");
+  if (!telling) return no(`the writer's reply wasn't usable (${reply.replace(/\s+/g, " ").trim().slice(0, 300) || "empty"})`);
   const holds = (t: LongTelling) => !unsupportedFigures({ script: t.script, visual: { type: "points", items: t.points } }, article, story.headline).length;
   if (wordsIn(telling.script) > LONG_WORDS_MAX) {
     try {
