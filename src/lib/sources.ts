@@ -1,6 +1,7 @@
 // Generated from the verified source list (5 Oct 2026). Edit freely.
 // What each outlet is, for the pages and the browser; where and how the fetch reads it is in
 // source-feeds.ts, which only the fetch loads (so the feed addresses and patterns stay out of the page bundle).
+import SAVED_ORDER from "./source-order.json";
 import type { NewsSource } from "./types";
 
 const LISTED: NewsSource[] = [
@@ -71,9 +72,9 @@ const LISTED: NewsSource[] = [
 ];
 
 /**
- * Shown (and fetched) first, in this order. Everything else follows in list order. The first six are
- * Bangla papers, so the board opens on Bangla news (NewsBoard keeps six Bangla cards first even when
- * one of these fails); the English editions follow them.
+ * Shown (and fetched) first, in this order, unless the admin set an order of their own (below). Everything else
+ * follows in list order. The first six are Bangla papers, so the board opens on Bangla news (NewsBoard keeps six
+ * Bangla cards first even when one of these fails); the English editions follow them.
  */
 const PRIORITY = [
   "prothomalo", "dailystar-bn", "jugantor", "kalerkantho", "mzamin", "ittefaq",
@@ -83,13 +84,31 @@ const PRIORITY = [
   "deshrupantor", "sarabangla", "somoynews",
 ];
 
-function rank(id: string) {
-  const i = PRIORITY.indexOf(id);
-  return i === -1 ? PRIORITY.length : i;
+/**
+ * `list` with the ones named in `order` first, as ordered there; the rest follow as they were (Array.prototype.sort
+ * is stable). Ids `order` names that aren't in the list are passed over.
+ */
+export function orderSources<T extends { id: string }>(list: T[], order: readonly string[]): T[] {
+  const place = new Map<string, number>();
+  for (const id of order) if (!place.has(id)) place.set(id, place.size);
+  const rank = (id: string) => place.get(id) ?? place.size;
+  return [...list].sort((a, b) => rank(a.id) - rank(b.id));
 }
 
-// Array.prototype.sort is stable, so sources outside PRIORITY keep their list order.
-export const SOURCES: NewsSource[] = [...LISTED].sort((a, b) => rank(a.id) - rank(b.id));
+/** The order the site comes with: PRIORITY, then the list. */
+export const DEFAULT_SOURCES: NewsSource[] = orderSources(LISTED, PRIORITY);
+
+/**
+ * The admin's own order (Settings → "The order of the news sources"; docs/admin.md): the deploy writes it to
+ * source-order.json before each build (scripts/export-source-order.ts). The file in the repository is empty, which
+ * is the order above. A source the saved order doesn't name (one added since) follows in the default order.
+ */
+const SAVED = orderSources(DEFAULT_SOURCES, SAVED_ORDER as string[]);
+
+/** Whether the admin's order differs from the default: then the board shows it exactly (NewsBoard's Bangla lead is off). */
+export const CUSTOM_ORDER = SAVED.some((s, i) => s !== DEFAULT_SOURCES[i]);
+
+export const SOURCES: NewsSource[] = SAVED;
 
 /** Sources with method `unclear` / `unavailable` are listed but never fetched. */
 export function isFetched(s: NewsSource): boolean {

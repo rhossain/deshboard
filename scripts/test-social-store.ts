@@ -24,6 +24,7 @@ import {
 import type { PostRecord } from "../src/lib/page-posts";
 import { blockSets, MISSED_MS, queueAction, sameStories, slotsToDraft } from "../src/lib/social-queue";
 import { DEFAULT_SETTINGS, editable, queueSettings } from "../src/lib/social-settings";
+import { CUSTOM_ORDER, DEFAULT_SOURCES, orderSources, SOURCES } from "../src/lib/sources";
 import { ActionError, approve, createFromItem, createManual, edit, postNow, reject, reopen, saveFromSite, savedItems, skip, unsave } from "../src/lib/social-actions";
 import { getSavedByKey } from "../src/lib/social-store";
 import { getPost, recordRun } from "../src/lib/social-store";
@@ -240,6 +241,28 @@ async function main() {
     assert.equal(s.slotPolicy, "manual");
     assert.equal(s.draftLeadMinutes, 40);
     assert.deepEqual(s.slots, [{ time: "08:00", content: "video" }]);
+  });
+
+  await test("the news sources' order is a setting: well-formed ids, each once; the site puts them first", async () => {
+    assert.equal(queueSettings({}).sourceOrder, null);
+    assert.equal(queueSettings({ sourceOrder: [] }).sourceOrder, null);
+    assert.equal(queueSettings({ sourceOrder: "ittefaq" }).sourceOrder, null);
+    assert.deepEqual(queueSettings({ sourceOrder: ["ittefaq", "prothomalo", 7, "Bad Id", "ittefaq", "dailystar"] }).sourceOrder, ["ittefaq", "prothomalo", "dailystar"]);
+    // Written and read back as it is; null puts the default back.
+    await writeSetting(db, "sourceOrder", ["ittefaq", "prothomalo"], "panel:a@b");
+    assert.deepEqual(queueSettings(await readSettings(db)).sourceOrder, ["ittefaq", "prothomalo"]);
+    await writeSetting(db, "sourceOrder", null, "panel:a@b");
+    assert.equal(queueSettings(await readSettings(db)).sourceOrder, null);
+    // On the site: the named ones first, as ordered; the rest as they were; unknown ids passed over.
+    const ids = (order: string[]) => orderSources(DEFAULT_SOURCES, order).map((s) => s.id);
+    const usual = DEFAULT_SOURCES.map((s) => s.id);
+    assert.deepEqual(ids([]), usual);
+    assert.deepEqual(ids(["gone", "ittefaq", "unb"]).slice(0, 3), ["ittefaq", "unb", usual[0]]);
+    assert.deepEqual(ids(["gone", "ittefaq", "unb"]).slice(2), usual.filter((id) => id !== "ittefaq" && id !== "unb"));
+    assert.deepEqual(ids([...usual].reverse()), [...usual].reverse());
+    // The repository's file is empty, so a build without the deploy's step has the default order.
+    assert.equal(CUSTOM_ORDER, false);
+    assert.deepEqual(SOURCES, DEFAULT_SOURCES);
   });
 
   // What a person can do (src/lib/social-actions.ts).

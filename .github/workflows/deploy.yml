@@ -76,6 +76,15 @@ jobs:
           SITE_URL: ${{ vars.SITE_URL }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           SOCIAL_DB_TOKEN: ${{ secrets.SOCIAL_DB_TOKEN }}
+      # The news sources' order (scripts/export-source-order.ts, docs/admin.md): the admin's setting, written to
+      # src/lib/source-order.json before the build. The admin's database unreadable, the live site's order is kept.
+      - name: The sources' order for the website
+        continue-on-error: true
+        run: npx tsx scripts/export-source-order.ts
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          SOCIAL_DB_TOKEN: ${{ secrets.SOCIAL_DB_TOKEN }}
       - run: npm run build
         env:
           SITE_URL: ${{ vars.SITE_URL }}

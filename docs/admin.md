@@ -116,6 +116,21 @@ drafts to review (and failures) on Queue and quick Pause and Refresh buttons; on
 bottom. The section is in the address (`/admin/#history`), so a reload and the back button keep their place. Queue starts with today's counts (to review,
 approved, posted, failed, skipped), each a filter over the list.
 
+**The order of the news sources** (Settings; `src/components/admin/SourceOrder.tsx`, setting `sourceOrder`). The
+website's news feed (the Newsstand's cards), its source filter and each group on the Sources page show the outlets in
+one order: by default the one in `src/lib/sources.ts` (`PRIORITY`, then the list). Settings lists every outlet to put
+in an order of your own: drag a row, type its place (1 is first), or use the arrows ("Find a source" marks the ones
+you look for), then **Save settings**. **Back to the default** and a save puts the site's own order back. The website
+is static, so the order reaches it with the next build, within 15 minutes: the deploy's step "The sources' order for
+the website" (`scripts/export-source-order.ts`) reads the setting and writes it to `src/lib/source-order.json`, which
+`sources.ts` reads (the file in the repository is empty, which is the default), and to `/data/source-order.json` on
+the site; when the database can't be read, that copy on the live site is used, so a hiccup never resets the order.
+What still comes before it on the board: a reader's own pinned sources, first for them; an outlet that is failing or
+not read, last until it is back; and "Newest" when a reader picks that order. With an order of your own the board
+shows it exactly: the rule that keeps six Bangla papers first (`BANGLA_LEAD` in `NewsBoard.tsx`) is then off, so put
+the Bangla papers first yourself if you want them there. An outlet added to `sources.ts` later, which a saved order
+doesn't name, follows the named ones.
+
 **FB_QUEUE** (repository variable) chooses the path:
 
 | FB_QUEUE | What happens |

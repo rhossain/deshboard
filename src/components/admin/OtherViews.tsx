@@ -7,6 +7,7 @@ import { useSearch } from "../use-search";
 import { api, ApiError, type Card, CONTENT_LABEL, dhakaDate, dhakaTime, type Block, type Health, type Platform, PLATFORM_LABEL, POLICY_LABEL, type Policy, type QueueSettings, type Slot, type SocialPost } from "./api";
 import { IG_DEFAULT_TIMES } from "@/lib/instagram-post";
 import { deadCards, useLinkChecks } from "./links";
+import { SourceOrder, sourceIdsInOrder, sourceOrderSetting } from "./SourceOrder";
 import { StatusBadge } from "./PostCard";
 
 const btn = "h-9 rounded-full border border-line px-3.5 text-[13px] font-semibold transition hover:bg-surface-2 active:scale-95 disabled:opacity-50";
@@ -250,6 +251,7 @@ export function SettingsView({
   const [draft, setDraft] = useState<QueueSettings>(settings);
   const [table, setTable] = useState<Slot[]>(settings.slots ?? slots);
   const [igTimes, setIgTimes] = useState<string[]>(settings.instagramTimes ?? IG_DEFAULT_TIMES);
+  const [sourceIds, setSourceIds] = useState<string[]>(() => sourceIdsInOrder(settings.sourceOrder));
   const [busy, setBusy] = useState(false);
 
   async function save() {
@@ -259,7 +261,7 @@ export function SettingsView({
       const sameAsDefault = JSON.stringify(sorted) === JSON.stringify(slots) && !settings.slots;
       const times = [...new Set(igTimes.filter((t) => /^\d\d:\d\d$/.test(t)))].sort();
       const igDefault = JSON.stringify(times) === JSON.stringify(IG_DEFAULT_TIMES);
-      onSaved(await api.settings({ ...draft, slots: sameAsDefault ? null : sorted, instagramTimes: igDefault ? null : times }));
+      onSaved(await api.settings({ ...draft, slots: sameAsDefault ? null : sorted, instagramTimes: igDefault ? null : times, sourceOrder: sourceOrderSetting(sourceIds) }));
     } catch (err) {
       onError((err as Error).message);
     } finally {
@@ -391,6 +393,17 @@ export function SettingsView({
             Back to the default
           </button>
         </div>
+      </section>
+
+      <section className={box}>
+        <h2 className="font-display text-lg font-semibold">The order of the news sources</h2>
+        <p className="mt-1 text-sm text-muted">
+          The website&rsquo;s news feed shows its sources in this order, and so do the source filter and each group on the Sources page. Drag a row, type its
+          place (1 is first), or use the arrows, then save: the site follows from its next build, within 15 minutes. A reader&rsquo;s own pinned sources
+          still come first for them, and a source that is failing goes last until it is back. With an order of your own the board no longer keeps six
+          Bangla papers first by itself.
+        </p>
+        <SourceOrder ids={sourceIds} onChange={setSourceIds} />
       </section>
 
       <div className="flex items-center gap-3">

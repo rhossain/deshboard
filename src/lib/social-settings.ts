@@ -41,6 +41,12 @@ export interface QueueSettings {
    * their maker.
    */
   bulletinPolicy: "auto_unless_rejected" | "manual";
+  /**
+   * The news sources' order on the website (source ids, first = shown first); null: the order in sources.ts. Not the
+   * queue's: the deploy writes it out before each build (scripts/export-source-order.ts), so the board, the Sources
+   * page and the filters follow it from the next build on. Ids the site doesn't know are passed over there.
+   */
+  sourceOrder: string[] | null;
 }
 
 export const DEFAULT_SETTINGS: QueueSettings = {
@@ -56,11 +62,20 @@ export const DEFAULT_SETTINGS: QueueSettings = {
   bulletinLockMinutes: BULLETIN_LOCK_MINUTES,
   bulletinStories: BULLETIN_STORIES,
   bulletinPolicy: "auto_unless_rejected",
+  sourceOrder: null,
 };
 
 const POLICIES: Policy[] = ["manual", "auto_unless_rejected", "auto"];
 const CONTENTS = ["headlines", "news", "video", "roundup"];
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const SOURCE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/** A list of source ids as saved or asked: the well-formed ones, each once, in order; null for none. */
+export function sourceOrder(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  const ids = [...new Set(raw.filter((id): id is string => typeof id === "string" && SOURCE_ID.test(id)))].slice(0, 300);
+  return ids.length ? ids : null;
+}
 
 export function queueSettings(raw: Record<string, unknown>): QueueSettings {
   const policy = (v: unknown, d: Policy) => (POLICIES.includes(v as Policy) ? (v as Policy) : d);
@@ -96,6 +111,7 @@ export function queueSettings(raw: Record<string, unknown>): QueueSettings {
     bulletinLockMinutes: bulletinLock,
     bulletinStories: Number.isInteger(bStories) && bStories >= 3 && bStories <= 6 ? bStories : DEFAULT_SETTINGS.bulletinStories,
     bulletinPolicy: raw.bulletinPolicy === "manual" ? "manual" : DEFAULT_SETTINGS.bulletinPolicy,
+    sourceOrder: sourceOrder(raw.sourceOrder),
   };
 }
 

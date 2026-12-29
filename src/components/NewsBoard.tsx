@@ -25,7 +25,7 @@ import { sectionIntro, VIDEOS_INTRO } from "@/lib/intros";
 import { flushSync } from "react-dom";
 import { whenSettled } from "@/lib/settled";
 import { boardHeading, categoryPath, categoryTitle, siteTitle, VIDEOS_PATH, videosTitle } from "@/lib/site";
-import { isFetched } from "@/lib/sources";
+import { CUSTOM_ORDER, isFetched } from "@/lib/sources";
 import { countSince, findStories, itemTime, newestFirst, type Story } from "@/lib/stories";
 import { keyItems, STORIES_FILE, storiesFromIndex, type StoryIndex } from "@/lib/story-index";
 import { sourceName } from "@/lib/bn-names";
@@ -104,6 +104,7 @@ const TOP_MIN_OUTLETS = 3;
  * On the default order with every language, the first cards after the reader's own are this many
  * Bangla papers' (the configured order starts with them, see PRIORITY in sources.ts): one failing, or
  * having nothing under a category or search, lets the next Bangla paper up rather than an English one.
+ * Not when the admin set an order of their own (CUSTOM_ORDER): then the cards are in exactly that order.
  */
 const BANGLA_LEAD = 6;
 
@@ -756,7 +757,7 @@ export function NewsBoard({
         (a, b) =>
           pinnedFirst(a, b) || (order === "newest" ? newestFirst(latest(a.id), latest(b.id)) : 0),
       );
-    if (order !== "default" || lang !== "all" || onlySource) return sorted;
+    if (order !== "default" || lang !== "all" || onlySource || CUSTOM_ORDER) return sorted;
     // The reader's own stay first, as they ordered them; then BANGLA_LEAD Bangla cards that show.
     const shows = (s: NewsSource) => !broken(s) && (!filtering || !!itemsBySource.get(s.id)?.length);
     const mine = sorted.filter((s) => sourceRank.has(s.id));
