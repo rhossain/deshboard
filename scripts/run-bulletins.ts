@@ -277,13 +277,13 @@ async function plan(db: Db): Promise<void> {
       const fresh0 = ytAccess ? await getBulletin(db, b.id) : null;
       if (ytAccess && fresh0) {
         const own = fresh0.channels.youtube;
-        if (own?.thumb === "pending" && own.id && fresh0.channels.media?.cover) {
-          const thumb = await retryThumb(ytAccess, own.id, fresh0, null, fresh0.channels.media.cover);
+        if (own?.thumb === "pending" && own.id) {
+          const thumb = await retryThumb(ytAccess, own.id, fresh0, null, fresh0.channels.media?.poster, fresh0.channels.media?.cover);
           if (thumb !== "pending") await setChannel(db, b.id, "youtube", { ...own, ...thumb });
         }
         const clip = fresh0.channels.clip;
-        if (clip?.youtube?.thumb === "pending" && clip.youtube.id && clip.cover) {
-          const thumb = await retryThumb(ytAccess, clip.youtube.id, fresh0, clip.story, clip.cover);
+        if (clip?.youtube?.thumb === "pending" && clip.youtube.id) {
+          const thumb = await retryThumb(ytAccess, clip.youtube.id, fresh0, clip.story, clip.poster, clip.cover);
           if (thumb !== "pending") await setChannel(db, b.id, "clip", { ...clip, youtube: { ...clip.youtube, ...thumb } });
         }
       }
@@ -391,25 +391,37 @@ async function shortThumb(yt: YouTubeAccess, id: string, b: Bulletin, story: num
     const thumb = await thumbnailWhenReady(yt, id, designed ?? readFileSync(file));
     return thumb === "set" ? { thumb, thumbV: designed ? THUMB_VERSION : 1 } : { thumb };
   } catch (e) {
+    // YouTube's limit on thumbnails (429, "too many thumbnails recently") passes: left pending, the timed run sets it.
+    if (/answered 429/.test((e as Error).message)) {
+      say("- YouTube: its thumbnail waits (YouTube's limit on thumbnails for now); the timed run sets it");
+      return { thumb: "pending" };
+    }
     say(`- YouTube: the thumbnail couldn't be set (${(e as Error).message})`);
     return {};
   }
 }
 
 /** A thumbnail still to set (shortThumb's "pending"), tried again from its copy in R2: what `thumb` is now. */
-async function retryThumb(yt: YouTubeAccess, id: string, b: Bulletin, story: number | null, imageUrl: string): Promise<ThumbState | "pending"> {
+async function retryThumb(yt: YouTubeAccess, id: string, b: Bulletin, story: number | null, poster: string | undefined, imageUrl: string | undefined): Promise<ThumbState | "pending"> {
   try {
     if (!(await shortProcessed(yt, id))) return "pending";
-    let image = designedThumb(b, story);
+    const kept = async (url: string) => {
+      const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new Error(`the image answered ${res.status}`);
+      return new Uint8Array(await res.arrayBuffer());
+    };
+    // The designed one as kept when the video was made; else made now; else the cover or the story's frame.
+    let image: Uint8Array | null = poster ? await kept(poster).catch(() => null) : null;
+    image ??= designedThumb(b, story);
     const version = image ? THUMB_VERSION : 1;
     if (!image) {
-      const res = await fetch(imageUrl, { signal: AbortSignal.timeout(30_000) });
-      if (!res.ok) throw new Error(`the image answered ${res.status}`);
-      image = new Uint8Array(await res.arrayBuffer());
+      if (!imageUrl) return { thumb: undefined };
+      image = await kept(imageUrl);
     }
     await setShortThumbnail(yt, id, image);
     return { thumb: "set", thumbV: version };
   } catch (e) {
+    if (/answered 429/.test((e as Error).message)) return "pending"; // YouTube's limit, still: the next run tries
     say(`- YouTube: a thumbnail couldn't be set (${(e as Error).message})`);
     return { thumb: undefined };
   }
